@@ -1,0 +1,903 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staircase Designer</title>
+<style>
+:root{
+  --bg:#f4f3ef;--panel:#ffffff;--panel2:#faf9f6;--ink:#1c1e22;--muted:#686c74;--line:#dedbd3;
+  --accent:#2d6bd8;--ok:#1d8a4b;--warn:#b86e00;--bad:#c42f2f;--info:#5a6f8f;
+  --wall:#33363b;--grid:#ebe9e3;--stepA:#efdcbc;--stepB:#a8703c;--entry:#17945a;--exit:#e06a22;
+  --ghost:#8f97a6;--height:#7a4fc9;--floor3d:#dcd8cf;--wall3d:#eeece6;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141518;--panel:#1d1f23;--panel2:#191b1e;--ink:#e7e8ea;--muted:#9a9ea7;--line:#33363c;
+  --accent:#78a6ff;--ok:#4cc483;--warn:#f0a63a;--bad:#ff6b6b;--info:#9db2d4;
+  --wall:#cfd2d8;--grid:#24262b;--stepA:#6b5236;--stepB:#d9a465;--entry:#3ccf86;--exit:#ff8c4a;
+  --ghost:#7b8290;--height:#b394ff;--floor3d:#2b2d31;--wall3d:#383b41;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:12.5px}
+button{font:inherit;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:7px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+.layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:16px;padding:16px;align-items:start}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 14px 14px;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+aside h2{font-size:11.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:16px 0 8px}
+.field{display:grid;grid-template-columns:1fr 96px;gap:4px 8px;align-items:center;margin:7px 0}
+.field label{font-size:13px}
+.field .hint{grid-column:1/-1;font-size:11.5px;color:var(--muted);margin-top:-2px}
+.field input[type=number],.field select{width:100%;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--ink)}
+.field select{grid-column:1/-1}
+.field.sel{grid-template-columns:1fr}
+.field input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent)}
+.field.check{grid-template-columns:auto 1fr}
+.numwrap{position:relative}
+.numwrap span{position:absolute;right:24px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--muted);pointer-events:none}
+.readout{background:var(--panel2);border:1px dashed var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;color:var(--muted);margin:6px 0}
+.readout b{color:var(--ink)}
+main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card .k{font-size:11.5px;color:var(--muted)}
+.card .v{font-size:19px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}
+.card .s{font-size:11.5px;color:var(--muted)}
+.card.bad .v{color:var(--bad)}.card.warn .v{color:var(--warn)}.card.good .v{color:var(--ok)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.panel h3{margin:0 0 8px;font-size:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.panel h3 small{font-weight:400;color:var(--muted);font-size:12px}
+.views{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+#plan svg,#elev svg{width:100%;height:auto;display:block}
+#plan svg{max-height:560px}
+#elev svg{max-height:420px}
+#c3d{width:100%;height:520px;display:block;border-radius:8px;background:var(--panel2);touch-action:none;cursor:grab}
+#c3d:active{cursor:grabbing}
+.toggles{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:0 0 8px}
+.toggles input{accent-color:var(--accent);vertical-align:-2px}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.btns button{font-size:12px;padding:3px 8px}
+ul.notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+ul.notes li{display:flex;gap:8px;align-items:flex-start;padding:7px 10px;border-radius:8px;background:var(--panel2);border-left:3px solid var(--info);font-size:13px}
+ul.notes li.bad{border-color:var(--bad)}ul.notes li.warn{border-color:var(--warn)}ul.notes li.ok{border-color:var(--ok)}
+ul.notes li .tag{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;min-width:44px;margin-top:2px}
+ul.notes li.bad .tag{color:var(--bad)}ul.notes li.warn .tag{color:var(--warn)}ul.notes li.ok .tag{color:var(--ok)}ul.notes li.info .tag{color:var(--info)}
+.notes-h{font-size:12px;color:var(--muted);margin:10px 0 6px}
+.tablewrap{overflow:auto;max-height:520px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel);font-weight:600;color:var(--muted);font-size:12px}
+td:nth-child(1),th:nth-child(1),td:nth-child(6),th:nth-child(6),td:nth-child(7),th:nth-child(7){text-align:left}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--panel2)}
+tbody tr.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+td.bad{color:var(--bad);font-weight:600}td.warn{color:var(--warn);font-weight:600}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.foot{font-size:11.5px;color:var(--muted)}
+@media (max-width:1250px){.views{grid-template-columns:1fr}}
+@media (max-width:900px){.layout{grid-template-columns:1fr;padding:10px}aside{position:static;max-height:none}#c3d{height:380px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Staircase Designer</h1>
+    <div class="sub">Wrap-around stair planner · all dimensions in inches</div>
+  </div>
+  <div class="btns"><button id="reset" title="Restore the preconfigured 60 × 72 in space">Reset to defaults</button></div>
+</header>
+
+<div class="layout">
+  <aside id="controls"></aside>
+  <main>
+    <div class="cards" id="cards"></div>
+    <div class="panel">
+      <h3>Checks <small>Your targets first, then building-code checks for reference only. Confirm with your local code.</small></h3>
+      <div id="notes"></div>
+    </div>
+    <div class="views">
+      <div class="panel" id="plan">
+        <h3>Top view <small>Click a step to highlight it</small></h3>
+        <div id="planSvg"></div>
+        <div class="legend">
+          <span><i style="background:var(--entry)"></i>Entry (first riser)</span>
+          <span><i style="background:var(--exit)"></i>Exit (top riser)</span>
+          <span><i style="background:var(--accent)"></i>Walkline</span>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>3D view
+          <span class="btns">
+            <button data-view="iso">Reset</button><button data-view="top">Top</button>
+            <button data-view="A">From A</button><button data-view="B">From B</button>
+          </span>
+        </h3>
+        <div class="toggles">
+          <label><input type="checkbox" data-t="v3dims"> Dimensions</label>
+          <label><input type="checkbox" data-t="v3head"> Clear height between steps</label>
+          <label><input type="checkbox" data-t="v3floor"> Height from floor</label>
+          <label><input type="checkbox" data-t="v3person"> Person</label>
+        </div>
+        <canvas id="c3d"></canvas>
+        <div class="foot">Click a step (plan, table or side view) to show only its measurements. Drag to orbit · scroll or pinch to zoom. Walls nearest the camera are hidden.</div>
+      </div>
+    </div>
+    <div class="panel" id="elev">
+      <h3>Side elevation <small>Unrolled along the walkline. Faded steps are the turn passing overhead.</small></h3>
+      <div id="elevSvg"></div>
+      <div class="legend">
+        <span><i style="background:var(--stepB)"></i>Steps</span>
+        <span><i style="background:var(--ghost);opacity:.5"></i>Stair/landing overhead</span>
+        <span><i style="background:var(--bad);opacity:.6"></i>Below headroom target</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Step schedule <small>Depths: walkline / inner (narrow) edge / outer (wall) edge. Headroom is measured from the sloped nosing line (code method), so it is a little less than the clear height above the tread.</small></h3>
+      <div class="tablewrap"><table id="tbl"></table></div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------------- state ---------------- */
+const DEFAULTS = {
+  W:60, L:72, H:126,
+  riser:7, tread:10, width:28, walkOff:12, thick:1.5, risers:true,
+  entryWall:'A', entryPos:30, dir:1,
+  exitMode:'auto', exitWall:'B', exitPos:36, loops:0,
+  landing:0, floorThick:10, approach:24,
+  headroom:84, personH:72, code:'irc',
+  v3dims:true, v3head:true, v3floor:true, v3person:true
+};
+const KEY = 'staircase-designer-v2';
+let S = Object.assign({}, DEFAULTS);
+try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) S = Object.assign({}, DEFAULTS, saved); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+let selected = null;
+let M = null; // current model
+
+/* ---------------- helpers ---------------- */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const mod = (a, n) => ((a % n) + n) % n;
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1]];
+const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const lerp = (a, b, f) => a + (b - a) * f;
+const num = (x, dp = 2) => (Math.round(x * 10**dp) / 10**dp).toFixed(dp).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+const inch = (x, dp = 2) => num(x, dp) + '″';
+function ftin(x){
+  const neg = x < 0; x = Math.abs(x);
+  let ft = Math.floor(x / 12), r = Math.round((x - ft*12) * 8) / 8;
+  if (r >= 12) { ft++; r -= 12; }
+  const whole = Math.floor(r), frac = Math.round((r - whole) * 8);
+  const fr = frac ? ` ${frac % 2 ? frac + '/8' : frac % 4 ? frac/2 + '/4' : '1/2'}` : '';
+  return (neg ? '−' : '') + (ft ? `${ft}′ ` : '') + `${whole}${fr}″`;
+}
+const WALLS = ['A','B','C','D'];
+const START_CORNER = {A:'D/A', B:'A/B', C:'B/C', D:'C/D'};
+const END_CORNER = {A:'A/B', B:'B/C', C:'C/D', D:'D/A'};
+const wallLen = (w, p) => (w === 'A' || w === 'C') ? p.W : p.L;
+
+function perim(r){ return 2 * ((r.x1 - r.x0) + (r.y1 - r.y0)); }
+function rectPoint(r, p){
+  const a = r.x1 - r.x0, b = r.y1 - r.y0;
+  p = mod(p, 2*(a+b));
+  if (p < a) return [r.x0 + p, r.y0]; p -= a;
+  if (p < b) return [r.x1, r.y0 + p]; p -= b;
+  if (p < a) return [r.x1 - p, r.y1]; p -= a;
+  return [r.x0, r.y1 - p];
+}
+function rectParam(r, pt){
+  const [x, y] = pt, a = r.x1 - r.x0, b = r.y1 - r.y0;
+  const cand = [
+    [Math.abs(y - r.y0), clamp(x - r.x0, 0, a)],
+    [Math.abs(x - r.x1), a + clamp(y - r.y0, 0, b)],
+    [Math.abs(y - r.y1), a + b + clamp(r.x1 - x, 0, a)],
+    [Math.abs(x - r.x0), 2*a + b + clamp(r.y1 - y, 0, b)]
+  ];
+  cand.sort((u, v) => u[0] - v[0]);
+  return mod(cand[0][1], 2*(a+b));
+}
+function rayExit(q, d, r){
+  let t = Infinity;
+  if (d[0] >  1e-12) t = Math.min(t, (r.x1 - q[0]) / d[0]);
+  if (d[0] < -1e-12) t = Math.min(t, (r.x0 - q[0]) / d[0]);
+  if (d[1] >  1e-12) t = Math.min(t, (r.y1 - q[1]) / d[1]);
+  if (d[1] < -1e-12) t = Math.min(t, (r.y0 - q[1]) / d[1]);
+  return [q[0] + t*d[0], q[1] + t*d[1]];
+}
+const clampTo = (p, r) => [clamp(p[0], r.x0, r.x1), clamp(p[1], r.y0, r.y1)];
+function dedupe(pts){
+  const out = [];
+  for (const p of pts) if (!out.length || dist(out[out.length-1], p) > 1e-6) out.push(p);
+  while (out.length > 2 && dist(out[0], out[out.length-1]) < 1e-6) out.pop();
+  return out;
+}
+const pathLen = pts => { let s = 0; for (let i = 1; i < pts.length; i++) s += dist(pts[i-1], pts[i]); return s; };
+
+/* ---------------- geometry model ----------------
+   Room: x along walls A/C (0..W), y along walls B/D (0..L).
+   Wall A: y=0, B: x=W, C: y=L, D: x=0. Positions along each wall run in A→B→C→D order.
+   The stair follows the room perimeter. Each riser line runs from the inner (well) edge to
+   the wall; in corners the lines fan out from the inner corner, creating winders.
+*/
+function compute(p){
+  const notes = [], tnotes = [], cnotes = [];
+  const W = Math.max(24, +p.W), L = Math.max(24, +p.L), H = Math.max(12, +p.H);
+  const maxWidth = Math.min(W, L) / 2 - 1;
+  let w = Math.max(6, +p.width);
+  if (w > maxWidth) {
+    tnotes.push(['bad', `Stair width ${inch(w)} is too wide to wrap a ${inch(W)} × ${inch(L)} room — using ${inch(maxWidth)} (half the shorter side less 1″).`]);
+    w = maxWidth;
+  }
+  const walkOff = clamp(+p.walkOff, 1, w);
+  const d = w - walkOff;
+  const outer = {x0:0, y0:0, x1:W, y1:L};
+  const inner = {x0:w, y0:w, x1:W-w, y1:L-w};
+  const walk  = {x0:d, y0:d, x1:W-d, y1:L-d};
+  const Pw = perim(walk);
+  const riserT = Math.max(1, +p.riser);
+  const N = Math.max(2, Math.ceil(H / riserT - 1e-9));
+  const r = H / N, n = N - 1;
+  const dir = (+p.dir) < 0 ? -1 : 1;
+  const thick = Math.max(0.25, +p.thick);
+  const floorThick = Math.max(0, +p.floorThick);
+
+  const wallOffset = {A:0, B:W, C:W+L, D:2*W+L};
+  const bd = s => {
+    const P = rectPoint(walk, s);
+    const Q = clampTo(P, inner);
+    const R = rayExit(Q, sub(P, Q), outer);
+    return {P, Q, R};
+  };
+  const sFromWall = (wall, pos) => {
+    const R = rectPoint(outer, wallOffset[wall] + clamp(pos, 0, wall==='A'||wall==='C' ? W : L));
+    const Q = clampTo(R, inner);
+    return rectParam(walk, rayExit(Q, sub(R, Q), walk));
+  };
+  const wallOf = R => {
+    const op = rectParam(outer, R);
+    if (op < W - 1e-6) return ['A', op];
+    if (op < W + L - 1e-6) return ['B', op - W];
+    if (op < 2*W + L - 1e-6) return ['C', op - W - L];
+    return ['D', mod(op - 2*W - L, 2*(W+L))];
+  };
+
+  // critical walkline params: zone changes (straight ↔ winder) and room-corner hits
+  const crit = [];
+  const cp = pt => crit.push(rectParam(walk, pt));
+  cp([inner.x0, walk.y0]); cp([inner.x1, walk.y0]); cp([walk.x1, inner.y0]); cp([walk.x1, inner.y1]);
+  cp([inner.x1, walk.y1]); cp([inner.x0, walk.y1]); cp([walk.x0, inner.y1]); cp([walk.x0, inner.y0]);
+  [[[0,0],[inner.x0,inner.y0]], [[W,0],[inner.x1,inner.y0]], [[W,L],[inner.x1,inner.y1]], [[0,L],[inner.x0,inner.y1]]]
+    .forEach(([C, I]) => cp(rayExit(I, sub(C, I), walk)));
+  const sweep = (a, b) => {
+    const lo = Math.min(a, b), hi = Math.max(a, b), eps = 1e-7, out = [];
+    for (const c of crit) for (let v = c + Math.ceil((lo + eps - c) / Pw) * Pw; v < hi - eps; v += Pw) out.push(v);
+    out.sort((x, y) => x - y); if (a > b) out.reverse();
+    return [a, ...out, b];
+  };
+  const sweepPoly = (a, b) => {
+    const ss = sweep(a, b), B = ss.map(bd);
+    const Rs = dedupe(B.map(x => x.R)), Qs = dedupe(B.map(x => x.Q));
+    return { poly: dedupe([...Rs, ...Qs.slice().reverse()]), outerLen: pathLen(Rs), innerLen: pathLen(Qs) };
+  };
+
+  const s0 = sFromWall(p.entryWall, +p.entryPos);
+  let total;
+  if (p.exitMode === 'manual') {
+    const se = sFromWall(p.exitWall, +p.exitPos);
+    let dd = mod(dir * (se - s0), Pw);
+    if (dd < 1) dd += Pw;
+    total = dd + Math.max(0, Math.round(+p.loops || 0)) * Pw;
+  } else total = n * Math.max(1, +p.tread);
+  const t = total / n;
+  const sAt = u => s0 + dir * u;
+  const turns = total / Pw;
+  const loopsCount = Math.max(1, Math.ceil(turns - 1e-9));
+
+  const steps = [];
+  for (let k = 1; k <= n; k++) {
+    const uA = (k-1)*t, uB = k*t, a = sAt(uA), b = sAt(uB);
+    const sp = sweepPoly(a, b), bA = bd(a), bB = bd(b);
+    const angA = Math.atan2(bA.R[1]-bA.Q[1], bA.R[0]-bA.Q[0]);
+    const angB = Math.atan2(bB.R[1]-bB.Q[1], bB.R[0]-bB.Q[0]);
+    let dAng = Math.abs(mod(angB - angA + Math.PI, 2*Math.PI) - Math.PI);
+    const mid = bd((a+b)/2);
+    const loop = Math.floor((uA + 1e-6) / Pw);
+    const f = (loop + 0.5) / loopsCount;
+    steps.push({ k, top: k*r, uA, uB, poly: sp.poly, inner: sp.innerLen, outer: sp.outerLen,
+      winder: dAng > 0.01, turnDeg: dAng*180/Math.PI, wall: wallOf(mid.R)[0], loop,
+      label: [lerp(mid.Q[0], mid.R[0], f), lerp(mid.Q[1], mid.R[1], f)], riserLine: [bA.Q, bA.R] });
+  }
+  const landing = clamp(+p.landing || 0, 0, Pw - 1);
+  const landingPoly = landing > 0 ? sweepPoly(sAt(total), sAt(total + landing)).poly : null;
+  const exitB = bd(sAt(total)), entryB = bd(s0);
+  const [exitWall, exitPos] = wallOf(exitB.R);
+
+  // ---- headroom: walk the walkline, look straight up for any stair/landing above (same plan position, later turns)
+  const approach = clamp(+p.approach || 0, 0, Pw / 2);
+  const nos = u => u < 0 ? 0 : Math.min(H, r * (1 + u / t));
+  const overhead = u2 => {
+    if (u2 >= 0 && u2 < total) return r * (Math.floor(u2 / t + 1e-9) + 1) - thick;
+    if (landing > 0 && u2 >= total && u2 < total + landing) return H - floorThick;
+    return Infinity;
+  };
+  const du = 0.25, prof = [];
+  let minHr = Infinity, minAt = null;
+  const stepHr = new Array(n + 1).fill(Infinity);
+  let approachHr = Infinity, approachClear = Infinity, minClear = Infinity, minClearAt = null;
+  const stepClear = new Array(n + 1).fill(Infinity), stepClearU = new Array(n + 1).fill(null);
+  for (let u = -approach; u <= total + 1e-9; u += du) {
+    let under = Infinity;
+    for (let m = 1; u + m*Pw < total + landing; m++) under = Math.min(under, overhead(u + m*Pw));
+    const base = nos(u), hr = under - base;
+    const kk = u < 0 ? 0 : Math.min(n, Math.floor(u / t + 1e-9) + 1), top = kk * r, cl = under - top;
+    prof.push({u, base, under, hr, top, cl});
+    if (u < 0) { approachHr = Math.min(approachHr, hr); approachClear = Math.min(approachClear, cl); }
+    else {
+      stepHr[kk] = Math.min(stepHr[kk], hr);
+      if (cl < stepClear[kk]) { stepClear[kk] = cl; stepClearU[kk] = u; }
+    }
+    if (hr < minHr) { minHr = hr; minAt = {u, base, hr}; }
+    if (cl < minClear) { minClear = cl; minClearAt = {u, top, cl, k: kk}; }
+  }
+  steps.forEach(s => {
+    s.headroom = stepHr[s.k]; s.clear = stepClear[s.k];
+    if (stepClearU[s.k] != null) {
+      const b = bd(sAt(stepClearU[s.k])), f = (s.loop + 0.5) / loopsCount;
+      s.clearPt = [lerp(b.Q[0], b.R[0], f), lerp(b.Q[1], b.R[1], f)];
+    }
+  });
+  if (minClearAt) { const b = bd(sAt(minClearAt.u)); minClearAt.pt = [lerp(b.Q[0], b.R[0], 0.5 / loopsCount), lerp(b.Q[1], b.R[1], 0.5 / loopsCount)]; }
+
+  /* ---- your targets ---- */
+  const target = +p.headroom;
+  const twoRT = 2*r + t;
+  if (Math.abs(r - riserT) > 0.005) tnotes.push(['info', `${N} risers at ${inch(r, 3)} each to meet ${inch(H)} exactly (target ${inch(riserT)} max).`]);
+  else tnotes.push(['ok', `${N} risers at exactly ${inch(r)} — matches your riser target.`]);
+  if (p.exitMode === 'manual') {
+    if (t < +p.tread - 0.01) tnotes.push(['warn', `Walkline tread is ${inch(t)} — shorter than your ${inch(+p.tread)} target. Move the exit further along or add a turn.`]);
+    else if (t > +p.tread + 0.01) tnotes.push(['info', `Walkline tread is ${inch(t)} — deeper than your ${inch(+p.tread)} target.`]);
+    else tnotes.push(['ok', `Walkline tread ${inch(t)} matches your target.`]);
+  } else tnotes.push(['ok', `${n} treads at ${inch(t)} on the walkline. Exit lands on wall ${exitWall}, ${inch(exitPos,1)} from corner ${START_CORNER[exitWall]}.`]);
+  if (minHr < 0) tnotes.push(['bad', `The stair collides with itself — a turn above sits below the steps under it. Reduce the number of turns, raise the risers or use a larger room.`]);
+  else if (isFinite(minHr) && minHr < target) {
+    const badSteps = steps.filter(s => s.headroom < target).map(s => s.k);
+    const where = [badSteps.length ? `step${badSteps.length > 1 ? 's' : ''} ${rangeStr(badSteps)}` : '', approachHr < target ? 'the floor before step 1' : ''].filter(Boolean).join(' and ');
+    tnotes.push(['warn', `Headroom drops to ${inch(minHr,1)} (${ftin(minHr)}) at ${where} — below your ${inch(target)} target.`]);
+  } else if (isFinite(minHr)) tnotes.push(['ok', `Minimum headroom ${inch(minHr,1)} (${ftin(minHr)}) meets your ${inch(target)} target.`]);
+  else tnotes.push(['ok', `Less than one full turn — nothing passes overhead, so headroom is limited only by the floor above.`]);
+  const personH = Math.max(24, +p.personH || 72);
+  if (isFinite(minClear)) {
+    const spare = minClear - personH;
+    tnotes.push([spare < 0 ? 'bad' : spare < 3 ? 'warn' : 'ok',
+      `Tightest clear height standing on a tread is ${inch(minClear,1)} (${ftin(minClear)}) at ${minClearAt.k ? 'step ' + minClearAt.k : 'the floor before step 1'} — a ${ftin(personH)} person has ${spare < 0 ? `<b>${inch(-spare,1)} too little</b>` : inch(spare,1) + ' to spare'} above their head.`]);
+  }
+  if (Math.abs(walkOff - (+p.walkOff)) > 1e-6) tnotes.push(['info', `Walkline offset limited to ${inch(walkOff)} (must be within the stair width).`]);
+
+  /* ---- code checks (reference) ---- */
+  const winders = steps.filter(s => s.winder);
+  const minInner = steps.reduce((m, s) => Math.min(m, s.inner), Infinity);
+  if (p.code === 'irc') {
+    const C = (ok, okMsg, badMsg, lvl = 'warn') => cnotes.push(ok ? ['ok', okMsg] : [lvl, badMsg]);
+    C(r <= 7.75 + 1e-6, `Riser ${inch(r)} ≤ 7¾″ max.`, `Riser ${inch(r)} exceeds the 7¾″ max.`);
+    C(t >= 10 - 1e-6, `Tread ${inch(t)} at walkline ≥ 10″ min.`, `Tread ${inch(t)} at walkline is under the 10″ min.`);
+    if (winders.length) C(minInner >= 6 - 1e-6, `Winders keep ≥ 6″ at the narrow end (min ${inch(minInner)}).`, `${winders.length} winder${winders.length>1?'s':''} narrow to ${inch(minInner)} at the inner edge — code wants ≥ 6″ at any point. A wider centre well (narrower stair or bigger room) fixes this.`);
+    C(w >= 36, `Width ${inch(w)} ≥ 36″ min.`, `Width ${inch(w)} is under the 36″ min for standard stairs.`);
+    if (isFinite(minHr)) C(minHr >= 80, `Headroom ≥ 6′ 8″.`, `Headroom ${inch(minHr,1)} is under the 6′ 8″ (80″) min.`);
+    if (Math.abs(walkOff - 12) > 0.01) cnotes.push(['info', `Code measures winder treads 12″ from the narrow end — your walkline is at ${inch(walkOff)}.`]);
+  } else if (p.code === 'spiral') {
+    const C = (ok, okMsg, badMsg) => cnotes.push(ok ? ['ok', okMsg] : ['warn', badMsg]);
+    C(r <= 9.5 + 1e-6, `Riser ${inch(r)} ≤ 9½″ max.`, `Riser ${inch(r)} exceeds the 9½″ spiral max.`);
+    C(t >= 6.75 - 1e-6, `Tread ${inch(t)} at walkline ≥ 6¾″ min.`, `Tread ${inch(t)} at walkline is under 6¾″.`);
+    C(w >= 26, `Clear width ${inch(w)} ≥ 26″ min.`, `Clear width ${inch(w)} is under the 26″ spiral min.`);
+    if (isFinite(minHr)) C(minHr >= 78, `Headroom ≥ 6′ 6″.`, `Headroom ${inch(minHr,1)} is under the 6′ 6″ (78″) spiral min.`);
+    if (Math.abs(walkOff - 12) > 0.01) cnotes.push(['info', `Spiral treads are measured 12″ from the narrow end — your walkline is at ${inch(walkOff)}.`]);
+  }
+  if (p.code !== 'none') {
+    const lvl = twoRT >= 24 && twoRT <= 25.5 ? 'ok' : 'info';
+    cnotes.push([lvl, `Comfort: 2R + T = ${inch(twoRT)} (24–25″ is the classic comfortable range).`]);
+  }
+
+  return { W, L, H, w, walkOff, d, outer, inner, walk, Pw, N, r, n, t, total, turns, dir, s0, sAt, bd, sweepPoly,
+    steps, landing, landingPoly, exitWall, exitPos, exitB, entryB, approach, prof, minHr, minAt, approachHr, minClear, minClearAt, approachClear, personH, loopsCount,
+    thick, floorThick, target, twoRT, tnotes, cnotes, notes, minInner, winders: winders.length };
+}
+function rangeStr(arr){
+  const out = []; let a = arr[0], b = arr[0];
+  for (let i = 1; i <= arr.length; i++) {
+    if (arr[i] === b + 1) b = arr[i];
+    else { out.push(a === b ? `${a}` : `${a}–${b}`); a = b = arr[i]; }
+  }
+  return out.join(', ');
+}
+
+/* ---------------- controls ---------------- */
+const FIELDS = [
+  ['Room', [
+    {k:'W', label:'Width (walls A & C)', min:24, max:600, step:0.5},
+    {k:'L', label:'Length (walls B & D)', min:24, max:600, step:0.5},
+    {k:'H', label:'Floor-to-floor height', min:24, max:400, step:0.25},
+  ]],
+  ['Stair', [
+    {k:'riser', label:'Riser height (max)', min:4, max:12, step:0.125},
+    {k:'tread', label:'Target tread depth', min:5, max:16, step:0.125, hint:'Measured on the walkline.'},
+    {k:'width', label:'Stair width', min:12, max:120, step:0.5},
+    {k:'walkOff', label:'Walkline from inner edge', min:1, max:60, step:0.5, hint:'Codes measure winder treads 12″ from the narrow end.'},
+    {k:'thick', label:'Tread + structure depth', min:0.25, max:16, step:0.25, hint:'Used for clearance under steps overhead.'},
+    {k:'risers', label:'Closed risers in 3D', type:'check'},
+  ]],
+  ['Entry & exit', [
+    {k:'entryWall', label:'Entry wall', type:'wall'},
+    {k:'entryPos', label:'Entry position', type:'pos', wallKey:'entryWall'},
+    {k:'dir', label:'Climbing direction', type:'select', options:[[1,'Toward B  (A → B → C → D)'],[-1,'Toward D  (A → D → C → B)']]},
+    {k:'exitMode', label:'Exit placement', type:'select', options:[['auto','Auto — from target tread depth'],['manual','Manual — choose the exit position']]},
+    {k:'exitReadout', type:'readout', show:p => p.exitMode !== 'manual'},
+    {k:'exitWall', label:'Exit wall', type:'wall', show:p => p.exitMode === 'manual'},
+    {k:'exitPos', label:'Exit position', type:'pos', wallKey:'exitWall', show:p => p.exitMode === 'manual'},
+    {k:'loops', label:'Extra full turns', min:0, max:6, step:1, show:p => p.exitMode === 'manual'},
+    {k:'approach', label:'Floor checked before step 1', min:0, max:72, step:1, hint:'Headroom is also checked over this much floor at the foot.'},
+    {k:'landing', label:'Upper landing inside room', min:0, max:200, step:1, hint:'0 = the upper floor starts at the top riser (open well). More covers the steps below.'},
+    {k:'floorThick', label:'Upper floor thickness', min:0, max:24, step:0.5},
+  ]],
+  ['Headroom & code', [
+    {k:'headroom', label:'Headroom target', min:60, max:120, step:0.5, hint:'84″ = 7′. Measured vertically from the sloped line through the step nosings (code method).'},
+    {k:'personH', label:'Person height', min:24, max:96, step:0.5, hint:'Drawn in the 3D and side views at the tightest spot (or at the selected step).'},
+    {k:'code', label:'Code reference', type:'select', options:[['irc','IRC — standard & winder stairs'],['spiral','IRC — spiral stairs'],['none','No code checks']]},
+  ]],
+];
+
+const ctrlEl = document.getElementById('controls');
+const refs = {};
+function buildControls(){
+  let html = '';
+  for (const [sec, items] of FIELDS) {
+    html += `<h2>${sec}</h2>`;
+    for (const f of items) {
+      const id = 'f_' + f.k;
+      if (f.type === 'readout') { html += `<div class="readout" id="${id}"></div>`; continue; }
+      if (f.type === 'check') { html += `<div class="field check" id="w_${f.k}"><input type="checkbox" id="${id}"><label for="${id}">${f.label}</label></div>`; continue; }
+      if (f.type === 'select' || f.type === 'wall') {
+        const opts = f.type === 'wall' ? WALLS.map(x => [x, 'Wall ' + x]) : f.options;
+        html += `<div class="field sel" id="w_${f.k}"><label for="${id}">${f.label}</label><select id="${id}">${opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`;
+        continue;
+      }
+      if (f.type === 'pos') {
+        html += `<div class="field" id="w_${f.k}"><label for="${id}">${f.label}</label><div class="numwrap"><input type="number" id="${id}" step="0.5" min="0"><span>in</span></div><input type="range" id="${id}_r" step="0.5" min="0" aria-label="${f.label}"><div class="hint" id="${id}_h"></div></div>`;
+        continue;
+      }
+      html += `<div class="field" id="w_${f.k}"><label for="${id}">${f.label}</label><div class="numwrap"><input type="number" id="${id}" min="${f.min}" max="${f.max}" step="${f.step}">${f.k==='loops'?'':'<span>in</span>'}</div>${f.hint ? `<div class="hint">${f.hint}</div>` : ''}</div>`;
+    }
+  }
+  html += `<p class="foot" style="margin-top:18px">Walls: A front (bottom of plan), B right, C back, D left. Positions are measured along each wall going A → B → C → D.</p>`;
+  ctrlEl.innerHTML = html;
+  for (const [, items] of FIELDS) for (const f of items) {
+    const el = document.getElementById('f_' + f.k);
+    refs[f.k] = {f, el, wrap: document.getElementById('w_' + f.k), range: document.getElementById('f_' + f.k + '_r'), hint: document.getElementById('f_' + f.k + '_h')};
+    if (f.type === 'readout') continue;
+    const onChange = (val) => {
+      if (f.type === 'check') S[f.k] = el.checked;
+      else if (f.type === 'select' || f.type === 'wall') {
+        S[f.k] = f.k === 'dir' ? +el.value : el.value;
+        if (f.k === 'exitMode' && el.value === 'manual' && M) { // seed manual exit with the auto result
+          S.exitWall = M.exitWall; S.exitPos = Math.round(M.exitPos * 2) / 2; S.loops = Math.max(0, Math.ceil(M.turns - 1e-9) - 1);
+        }
+      } else {
+        const v = parseFloat(val);
+        if (!isFinite(v)) return;
+        S[f.k] = v;
+      }
+      save(); update(f.k);
+    };
+    el.addEventListener('input', () => onChange(el.value));
+    if (refs[f.k].range) refs[f.k].range.addEventListener('input', () => { el.value = refs[f.k].range.value; onChange(el.value); });
+  }
+}
+function syncControls(changed){
+  for (const k in refs) {
+    const {f, el, wrap, range, hint} = refs[k];
+    if (wrap) wrap.style.display = f.show && !f.show(S) ? 'none' : '';
+    if (f.type === 'readout') {
+      el.style.display = f.show && !f.show(S) ? 'none' : '';
+      if (M) el.innerHTML = `Exit (top riser) lands on <b>wall ${M.exitWall}</b>, <b>${inch(M.exitPos,1)}</b> from corner ${START_CORNER[M.exitWall]} after <b>${num(M.turns*360,0)}°</b> of turning.`;
+      continue;
+    }
+    if (f.type === 'check') { el.checked = !!S[k]; continue; }
+    if (f.type === 'pos') {
+      const max = wallLen(S[f.wallKey], S);
+      el.max = max; range.max = max;
+      if (S[k] > max) S[k] = max;
+      if (k !== changed) el.value = S[k];
+      range.value = S[k];
+      hint.textContent = `Distance from corner ${START_CORNER[S[f.wallKey]]} toward ${END_CORNER[S[f.wallKey]]} (0 – ${num(max)}″).`;
+      continue;
+    }
+    if (k !== changed || f.type === 'select' || f.type === 'wall') el.value = S[k];
+  }
+}
+
+/* ---------------- colours ---------------- */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const hex2rgb = h => { h = h.replace('#',''); if (h.length === 3) h = h.split('').map(c => c+c).join(''); const v = parseInt(h, 16); return [(v>>16)&255, (v>>8)&255, v&255]; };
+const mixRgb = (a, b, f) => a.map((x, i) => Math.round(lerp(x, b[i], f)));
+const rgbStr = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+function stepColor(k, n){ return mixRgb(hex2rgb(css('--stepA')), hex2rgb(css('--stepB')), n > 1 ? (k-1)/(n-1) : 0); }
+
+/* ---------------- top view ---------------- */
+function drawPlan(){
+  const {W, L, steps, n, walk, sAt, total, entryB, exitB, inner, landingPoly} = M;
+  const m = Math.max(W, L) * 0.2, fs = clamp(Math.min(W, L) / 20, 1.6, 9);
+  const X = x => x, Y = y => L - y;
+  const pts = arr => arr.map(p => `${num(X(p[0]),3)},${num(Y(p[1]),3)}`).join(' ');
+  let g = '';
+  // grid every 12"
+  for (let x = 12; x < W; x += 12) g += `<line x1="${x}" y1="0" x2="${x}" y2="${L}" stroke="var(--grid)" stroke-width="${fs*0.06}"/>`;
+  for (let y = 12; y < L; y += 12) g += `<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="var(--grid)" stroke-width="${fs*0.06}"/>`;
+  // steps
+  steps.forEach(s => {
+    const c = stepColor(s.k, n), sel = selected === s.k;
+    g += `<polygon data-k="${s.k}" points="${pts(s.poly)}" fill="${rgbStr(c, s.loop ? 0.78 : 0.92)}" stroke="${sel ? 'var(--accent)' : 'var(--wall)'}" stroke-width="${sel ? fs*0.22 : fs*0.07}" stroke-linejoin="round" style="cursor:pointer"/>`;
+  });
+  if (landingPoly) g += `<polygon points="${pts(landingPoly)}" fill="url(#hatch)" stroke="var(--wall)" stroke-width="${fs*0.08}"/>`;
+  // inner well
+  g += `<rect x="${inner.x0}" y="${Y(inner.y1)}" width="${inner.x1-inner.x0}" height="${inner.y1-inner.y0}" fill="none" stroke="var(--muted)" stroke-dasharray="${fs*0.3} ${fs*0.3}" stroke-width="${fs*0.06}"/>`;
+  // walkline
+  const wl = []; for (let u = 0; u <= total + 1e-9; u += 1) wl.push(rectPoint(walk, sAt(u)));
+  wl.push(rectPoint(walk, sAt(total)));
+  g += `<polyline points="${pts(wl)}" fill="none" stroke="var(--accent)" stroke-width="${fs*0.12}" stroke-dasharray="${fs*0.5} ${fs*0.3}" marker-end="url(#arr)"/>`;
+  // step numbers
+  steps.forEach(s => g += `<text data-k="${s.k}" x="${num(X(s.label[0]),3)}" y="${num(Y(s.label[1]),3)}" font-size="${fs*0.78}" text-anchor="middle" dominant-baseline="central" fill="var(--ink)" font-weight="${selected===s.k?700:500}" style="cursor:pointer;paint-order:stroke" stroke="var(--panel)" stroke-width="${fs*0.18}">${s.k}</text>`);
+  // entry / exit riser lines
+  g += `<line x1="${X(entryB.Q[0])}" y1="${Y(entryB.Q[1])}" x2="${X(entryB.R[0])}" y2="${Y(entryB.R[1])}" stroke="var(--entry)" stroke-width="${fs*0.35}" stroke-linecap="round"/>`;
+  g += `<line x1="${X(exitB.Q[0])}" y1="${Y(exitB.Q[1])}" x2="${X(exitB.R[0])}" y2="${Y(exitB.R[1])}" stroke="var(--exit)" stroke-width="${fs*0.35}" stroke-linecap="round"/>`;
+  const tag = (b, txt, col) => {
+    const dx = b.R[0] - b.Q[0], dy = b.R[1] - b.Q[1], l = Math.hypot(dx, dy) || 1;
+    const x = b.R[0] + dx/l * fs*2.6, y = b.R[1] + dy/l * fs*2.6;
+    return `<text x="${X(x)}" y="${Y(y)}" font-size="${fs*0.72}" font-weight="700" fill="${col}" text-anchor="middle" dominant-baseline="central" style="paint-order:stroke" stroke="var(--panel)" stroke-width="${fs*0.3}">${txt}</text>`;
+  };
+  g += tag(entryB, 'IN', 'var(--entry)') + tag(exitB, 'OUT', 'var(--exit)');
+  // walls
+  g += `<rect x="0" y="0" width="${W}" height="${L}" fill="none" stroke="var(--wall)" stroke-width="${fs*0.4}"/>`;
+  const wl2 = (t, x, y) => `<text x="${x}" y="${y}" font-size="${fs*0.95}" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="var(--wall)">${t}</text>`;
+  g += wl2('A', W/2, L + fs*1.3) + wl2('B', W + fs*1.3, L/2) + wl2('C', W/2, -fs*1.3) + wl2('D', -fs*1.3, L/2);
+  const dim = (t, x, y, rot) => `<text x="${x}" y="${y}" font-size="${fs*0.62}" text-anchor="middle" dominant-baseline="central" fill="var(--muted)" ${rot ? `transform="rotate(-90 ${x} ${y})"` : ''}>${t}</text>`;
+  g += dim(`${num(W)}″ (${ftin(W)})`, W/2, L + fs*3.8) + dim(`${num(L)}″ (${ftin(L)})`, -fs*3.8, L/2, true);
+  const vb = `${-m} ${-m} ${W + 2*m} ${L + 2*m}`;
+  document.getElementById('planSvg').innerHTML =
+    `<svg viewBox="${vb}" role="img" aria-label="Top view of the staircase"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker>
+      <pattern id="hatch" width="${fs*0.8}" height="${fs*0.8}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="100%" height="100%" fill="var(--panel2)"/><line x1="0" y1="0" x2="0" y2="${fs*0.8}" stroke="var(--muted)" stroke-width="${fs*0.12}"/></pattern>
+    </defs><rect x="0" y="0" width="${W}" height="${L}" fill="var(--panel2)"/>${g}</svg>`;
+}
+
+/* ---------------- side elevation (unrolled) ---------------- */
+function drawElev(){
+  const {H, steps, n, r, t, total, Pw, approach, prof, minAt, target, thick, landing, floorThick} = M;
+  const xmin = -approach - 12, xmax = total + Math.max(landing, 18) + 6;
+  const pTop = !S.v3person ? 0 : (selected ? steps[selected - 1].top : M.minClearAt ? M.minClearAt.top : 0) + M.personH + 8;
+  const ymin = -6, ymax = Math.max(H + 14, pTop);
+  const fs = clamp((xmax - xmin) / 55, 2, 10);
+  const padL = fs * 4.2, padB = fs * 2.6;
+  const X = x => x - xmin + padL, Y = y => ymax - y;
+  const Wv = xmax - xmin + padL + fs, Hv = ymax - ymin + padB;
+  let g = '';
+  // height grid
+  for (let y = 0; y <= H + 0.01; y += 12) {
+    g += `<line x1="${X(xmin)}" y1="${Y(y)}" x2="${X(xmax)}" y2="${Y(y)}" stroke="var(--grid)" stroke-width="${fs*0.06}"/>`;
+    g += `<text x="${X(xmin) - fs*0.4}" y="${Y(y)}" font-size="${fs*0.6}" fill="var(--muted)" text-anchor="end" dominant-baseline="central">${ftin(y)}</text>`;
+  }
+  // walkline distance ticks
+  for (let x = 0; x <= total + 0.01; x += 24) g += `<text x="${X(x)}" y="${Y(ymin) + fs*1.2}" font-size="${fs*0.55}" fill="var(--muted)" text-anchor="middle">${num(x,0)}″</text>`;
+  // floors
+  g += `<rect x="${X(xmin)}" y="${Y(0)}" width="${X(0) - X(xmin) + t}" height="${fs*0.35}" fill="var(--wall)"/>`;
+  const upperStart = total;
+  g += `<rect x="${X(upperStart)}" y="${Y(H)}" width="${X(xmax) - X(upperStart)}" height="${Math.max(floorThick, 0.5)}" fill="${landing > 0 ? 'url(#hatchE)' : 'var(--wall)'}" stroke="var(--wall)" stroke-width="${fs*0.06}"/>`;
+  // overhead ghosts (later turns shifted back)
+  for (let mm = 1; mm * Pw < total + landing; mm++) {
+    const off = mm * Pw;
+    steps.forEach(s => {
+      const a = s.uA - off, b = s.uB - off;
+      if (b < xmin || a > xmax) return;
+      g += `<rect x="${X(Math.max(a, xmin))}" y="${Y(s.top)}" width="${X(Math.min(b, xmax)) - X(Math.max(a, xmin))}" height="${thick}" fill="var(--ghost)" fill-opacity="0.35" stroke="var(--ghost)" stroke-width="${fs*0.05}" stroke-dasharray="${fs*0.2} ${fs*0.15}"/>`;
+    });
+    if (landing > 0) {
+      const a = Math.max(total - off, xmin), b = Math.min(total + landing - off, xmax);
+      if (b > a) g += `<rect x="${X(a)}" y="${Y(H)}" width="${X(b) - X(a)}" height="${floorThick}" fill="var(--ghost)" fill-opacity="0.35" stroke="var(--ghost)" stroke-width="${fs*0.05}" stroke-dasharray="${fs*0.2} ${fs*0.15}"/>`;
+    }
+  }
+  // violations
+  prof.forEach(pr => { if (isFinite(pr.under) && pr.hr < target) g += `<line x1="${X(pr.u)}" y1="${Y(Math.max(pr.under, pr.base))}" x2="${X(pr.u)}" y2="${Y(pr.base + target)}" stroke="var(--bad)" stroke-opacity="0.45" stroke-width="0.3"/>`; });
+  // steps
+  steps.forEach(s => {
+    const c = stepColor(s.k, n), sel = selected === s.k;
+    g += `<rect data-k="${s.k}" x="${X(s.uA)}" y="${Y(s.top)}" width="${t}" height="${thick}" fill="${rgbStr(c)}" stroke="${sel ? 'var(--accent)' : 'var(--wall)'}" stroke-width="${sel ? fs*0.2 : fs*0.06}" style="cursor:pointer"/>`;
+    g += `<line x1="${X(s.uA)}" y1="${Y(s.top - r)}" x2="${X(s.uA)}" y2="${Y(s.top)}" stroke="var(--wall)" stroke-width="${fs*0.1}"/>`;
+    g += `<text x="${X(s.uA + t/2)}" y="${Y(s.top) - fs*0.45}" font-size="${fs*0.55}" text-anchor="middle" fill="var(--ink)">${s.k}</text>`;
+  });
+  g += `<line x1="${X(total)}" y1="${Y(H - r)}" x2="${X(total)}" y2="${Y(H)}" stroke="var(--wall)" stroke-width="${fs*0.1}"/>`;
+  // nosing line & clearance target
+  const line = (fn, from, to) => { const a = []; for (let u = from; u <= to + 1e-9; u += 1) a.push(`${num(X(u),2)},${num(Y(fn(u)),2)}`); return a.join(' '); };
+  const nos = u => u < 0 ? 0 : Math.min(H, r * (1 + u / t));
+  g += `<polyline points="${line(nos, 0, total)}" fill="none" stroke="var(--muted)" stroke-width="${fs*0.07}" stroke-dasharray="${fs*0.3} ${fs*0.25}"/>`;
+  g += `<polyline points="${line(u => nos(u) + target, -approach, total)}" fill="none" stroke="var(--bad)" stroke-opacity="0.7" stroke-width="${fs*0.08}" stroke-dasharray="${fs*0.5} ${fs*0.3}"/>`;
+  g += `<text x="${X(-approach)}" y="${Y(target) - fs*0.5}" font-size="${fs*0.55}" fill="var(--bad)">headroom target ${inch(target)}</text>`;
+  // markers
+  g += `<text x="${X(0)}" y="${Y(0) + fs*1.6}" font-size="${fs*0.6}" font-weight="700" fill="var(--entry)" text-anchor="middle">IN</text>`;
+  g += `<text x="${X(total)}" y="${Y(H) - fs*0.6}" font-size="${fs*0.6}" font-weight="700" fill="var(--exit)" text-anchor="middle">OUT</text>`;
+  // min headroom dimension
+  if (minAt && isFinite(minAt.hr)) {
+    const x = X(minAt.u), y1 = Y(minAt.base), y2 = Y(minAt.base + minAt.hr), col = minAt.hr < target ? 'var(--bad)' : 'var(--ok)';
+    g += `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${col}" stroke-width="${fs*0.14}" marker-start="url(#tk)" marker-end="url(#tk)"/>`;
+    g += `<text x="${x + fs*0.5}" y="${(y1 + y2) / 2}" font-size="${fs*0.65}" font-weight="700" fill="${col}" dominant-baseline="central" style="paint-order:stroke" stroke="var(--panel)" stroke-width="${fs*0.2}">min ${inch(minAt.hr,1)}</text>`;
+  }
+  if (S.v3person) {
+    let pu = null, pz = 0, pc = Infinity;
+    if (selected) { const s = steps[selected - 1]; pu = (s.uA + s.uB) / 2; pz = s.top; pc = s.clear; }
+    else if (M.minClearAt) { pu = M.minClearAt.u; pz = M.minClearAt.top; pc = M.minClear; }
+    if (pu != null) {
+      const P = M.personH, col = pc < P ? 'var(--bad)' : 'var(--accent)', x = X(pu), y0 = Y(pz), sw = P * 0.1, lw = fs * 0.22;
+      const ln = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${lw}" stroke-linecap="round"/>`;
+      g += ln(x - sw*0.5, y0, x, y0 - P*0.5) + ln(x + sw*0.5, y0, x, y0 - P*0.5) + ln(x, y0 - P*0.5, x, y0 - P*0.82)
+        + ln(x - sw, y0 - P*0.55, x, y0 - P*0.8) + ln(x + sw, y0 - P*0.55, x, y0 - P*0.8)
+        + `<circle cx="${x}" cy="${y0 - P*0.92}" r="${P*0.075}" fill="none" stroke="${col}" stroke-width="${lw}"/>`
+        + `<text x="${x - sw*1.3}" y="${y0 - P*0.7}" font-size="${fs*0.6}" font-weight="700" fill="${col}" text-anchor="end" style="paint-order:stroke" stroke="var(--panel)" stroke-width="${fs*0.2}">${ftin(P)} person</text>`;
+      if (isFinite(pc)) g += `<text x="${x + sw*1.3}" y="${y0 - P*0.97}" font-size="${fs*0.6}" font-weight="700" fill="${col}" style="paint-order:stroke" stroke="var(--panel)" stroke-width="${fs*0.2}">${pc >= P ? inch(pc - P, 1) + ' spare' : inch(P - pc, 1) + ' short'}</text>`;
+    }
+  }
+  document.getElementById('elevSvg').innerHTML =
+    `<svg viewBox="0 0 ${Wv} ${Hv}" role="img" aria-label="Unrolled side elevation"><defs>
+      <marker id="tk" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,5 L10,5" stroke="currentColor"/><path d="M5,0 L5,10" stroke="var(--ink)" stroke-width="2"/></marker>
+      <pattern id="hatchE" width="${fs*0.8}" height="${fs*0.8}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="100%" height="100%" fill="var(--panel2)"/><line x1="0" y1="0" x2="0" y2="${fs*0.8}" stroke="var(--wall)" stroke-width="${fs*0.12}"/></pattern>
+    </defs>${g}</svg>`;
+}
+
+/* ---------------- 3D (small built-in renderer, no libraries) ---------------- */
+const cv = document.getElementById('c3d'), cx = cv.getContext('2d');
+const cam = {yaw: -2.15, pitch: 0.5, dist: 0, tx: 0, ty: 0, tz: 0};
+let faces3d = [], lines3d = [], labels3d = [], heads3d = [];
+const V = {
+  sub: (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+  dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+  cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
+};
+function newell(pts){ const n = [0,0,0]; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i+1) % pts.length]; n[0] += (a[1]-b[1])*(a[2]+b[2]); n[1] += (a[2]-b[2])*(a[0]+b[0]); n[2] += (a[0]-b[0])*(a[1]+b[1]); } return V.norm(n); }
+function face(pts, want, color, opt = {}){
+  let n = newell(pts);
+  if (want && V.dot(n, want) < 0) { pts = pts.slice().reverse(); n = n.map(x => -x); }
+  const c = pts.reduce((s, p) => [s[0]+p[0]/pts.length, s[1]+p[1]/pts.length, s[2]+p[2]/pts.length], [0,0,0]);
+  return Object.assign({pts, n, c, color, alpha: 1, cull: true, edge: true}, opt);
+}
+const signedArea = poly => { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i+1) % poly.length]; a += p[0]*q[1] - q[0]*p[1]; } return a / 2; };
+function prism(poly, z0, z1, color, opt){
+  if (signedArea(poly) < 0) poly = poly.slice().reverse();
+  const out = [face(poly.map(p => [p[0], p[1], z1]), [0,0,1], color, opt), face(poly.map(p => [p[0], p[1], z0]), [0,0,-1], color, opt)];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i+1) % poly.length];
+    if (dist(a, b) < 1e-6) continue;
+    out.push(face([[a[0],a[1],z0],[b[0],b[1],z0],[b[0],b[1],z1],[a[0],a[1],z1]], [b[1]-a[1], -(b[0]-a[0]), 0], color, opt));
+  }
+  return out;
+}
+function build3D(){
+  const {W, L, H, steps, n, r, thick, landingPoly, floorThick, entryB, exitB, sweepPoly, sAt, total, bd} = M;
+  const F = [], Ls = [];
+  const floorC = hex2rgb(css('--floor3d')), wallC = hex2rgb(css('--wall3d'));
+  F.push(face([[0,0,0],[W,0,0],[W,L,0],[0,L,0]], [0,0,1], floorC, {floor: true}));
+  const walls = [ [[0,0],[W,0],[0,1]], [[W,0],[W,L],[-1,0]], [[W,L],[0,L],[0,-1]], [[0,L],[0,0],[1,0]] ];
+  walls.forEach(([a, b, nn]) => F.push(face([[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],H],[a[0],a[1],H]], [nn[0], nn[1], 0], wallC, {wall: true})));
+  steps.forEach(s => {
+    const col = selected === s.k ? hex2rgb(css('--accent')) : stepColor(s.k, n);
+    F.push(...prism(s.poly, s.top - thick, s.top, col, {k: s.k}));
+    if (S.risers) {
+      const [Q, R] = s.riserLine;
+      F.push(face([[Q[0],Q[1],s.top - r],[R[0],R[1],s.top - r],[R[0],R[1],s.top - thick],[Q[0],Q[1],s.top - thick]], null, mixRgb(col, [0,0,0], 0.12), {cull: false, k: s.k}));
+    }
+  });
+  if (landingPoly) F.push(...prism(landingPoly, H - floorThick, H, hex2rgb(css('--ghost')), {}));
+  const ent = sweepPoly(sAt(-8), sAt(0)).poly;
+  F.push(face(ent.map(p => [p[0], p[1], 0.15]), [0,0,1], hex2rgb(css('--entry')), {edge: false}));
+  const ex = bd(sAt(total));
+  Ls.push({a: [ex.Q[0], ex.Q[1], H], b: [ex.R[0], ex.R[1], H], color: css('--exit'), w: 4});
+  Ls.push({a: [entryB.Q[0], entryB.Q[1], 0.2], b: [entryB.R[0], entryB.R[1], 0.2], color: css('--entry'), w: 4});
+  // top-of-wall outline = upper floor level
+  [[0,0],[W,0],[W,L],[0,L]].forEach((p, i, arr) => { const q = arr[(i+1) % 4]; Ls.push({a: [p[0],p[1],H], b: [q[0],q[1],H], color: css('--muted'), w: 1, dash: true}); });
+  const Lb = [], ink = css('--ink'), okC = css('--ok'), badC = css('--bad'), heads = [];
+  if (S.v3dims) {
+    const off = Math.max(W, L) * 0.1, tk = off * 0.35;
+    const dimLine = (a, b, ta, tb, text) => {
+      Ls.push({a, b, color: ink, w: 1.2});
+      Ls.push({a: ta[0], b: ta[1], color: ink, w: 1}); Ls.push({a: tb[0], b: tb[1], color: ink, w: 1});
+      Lb.push({p: [(a[0]+b[0])/2, (a[1]+b[1])/2, (a[2]+b[2])/2], text, color: ink, bold: true});
+    };
+    dimLine([0,-off,0], [W,-off,0], [[0,0,0],[0,-off-tk,0]], [[W,0,0],[W,-off-tk,0]], `A · ${num(W)}″ (${ftin(W)})`);
+    dimLine([-off,0,0], [-off,L,0], [[0,0,0],[-off-tk,0,0]], [[0,L,0],[-off-tk,L,0]], `D · ${num(L)}″ (${ftin(L)})`);
+    dimLine([W+off*1.2,-off*1.2,0], [W+off*1.2,-off*1.2,H], [[W,0,0],[W+off*1.5,-off*1.5,0]], [[W,0,H],[W+off*1.5,-off*1.5,H]], `${num(H)}″ (${ftin(H)}) floor to floor`);
+    [['A', W/2, 0], ['B', W, L/2], ['C', W/2, L], ['D', 0, L/2]].forEach(([t, x, y]) => Lb.push({p: [x, y, H], text: `Wall ${t}`, color: css('--muted'), small: true, bold: true}));
+    const eb = entryB;
+    Lb.push({p: [(eb.Q[0]+eb.R[0])/2, (eb.Q[1]+eb.R[1])/2, 0.5], text: `IN · ${num(M.w)}″ wide`, color: css('--entry'), bold: true});
+    Lb.push({p: [(ex.Q[0]+ex.R[0])/2, (ex.Q[1]+ex.R[1])/2, H + 2], text: `OUT · wall ${M.exitWall}`, color: css('--exit'), bold: true});
+    steps.forEach(s => Lb.push({p: [s.label[0], s.label[1], s.top + 0.3], text: selected === s.k ? `${s.k} · ${ftin(s.top)}` : `${s.k}`, color: ink, small: selected !== s.k, bold: selected === s.k}));
+  }
+  if (S.v3head) {
+    steps.forEach(s => {
+      if (!isFinite(s.clear) || !s.clearPt || (selected && s.k !== selected)) return;
+      const bad = s.headroom < M.target, col = bad ? badC : okC, [x, y] = s.clearPt;
+      Ls.push({a: [x, y, s.top], b: [x, y, s.top + s.clear], color: col, w: 1.6});
+      Ls.push({a: [x-2, y, s.top + s.clear], b: [x+2, y, s.top + s.clear], color: col, w: 1.6});
+      Lb.push({p: [x, y, s.top + s.clear / 2], text: selected ? `clear ${ftin(s.clear)}` : ftin(s.clear), color: col, bold: true, small: !selected});
+    });
+  }
+  if (S.v3floor) {
+    const hc = css('--height');
+    steps.forEach(s => {
+      if (selected && s.k !== selected) return;
+      const b = bd(sAt((s.uA + s.uB) / 2)), x = lerp(b.Q[0], b.R[0], 0.86), y = lerp(b.Q[1], b.R[1], 0.86);
+      Ls.push({a: [x, y, 0], b: [x, y, s.top], color: hc, w: 1.3, dash: true});
+      Ls.push({a: [x-1.5, y, s.top], b: [x+1.5, y, s.top], color: hc, w: 1.6});
+      Lb.push({p: [x, y, Math.max(2, s.top - 3.5)], text: selected ? `↕ ${ftin(s.top)} from floor` : `↕ ${ftin(s.top)}`, color: hc, bold: true, small: !selected});
+    });
+  }
+  if (S.v3person) {
+    let base = null;
+    if (selected) { const s = steps[selected - 1]; base = {pt: s.clearPt || s.label, z: s.top, clear: s.clear}; }
+    else if (M.minClearAt) base = {pt: M.minClearAt.pt, z: M.minClearAt.top, clear: M.minClear};
+    else { const s = steps[0]; base = {pt: s.label, z: s.top, clear: Infinity}; }
+    const P = M.personH, col = base.clear < P ? badC : css('--accent'), [x, y] = base.pt, z = base.z, sw = P * 0.09;
+    const seg = (a, b) => Ls.push({a: [x + a[0], y + a[1], z + a[2]], b: [x + b[0], y + b[1], z + b[2]], color: col, w: 3});
+    seg([-sw*0.6,0,0], [0,0,P*0.5]); seg([sw*0.6,0,0], [0,0,P*0.5]);           // legs
+    seg([0,0,P*0.5], [0,0,P*0.82]);                                            // torso
+    seg([-sw*1.1,0,P*0.55], [0,0,P*0.8]); seg([sw*1.1,0,P*0.55], [0,0,P*0.8]); // arms
+    heads.push({c: [x, y, z + P*0.92], r: P*0.075, color: col});
+    Lb.push({p: [x + sw*2, y, z + P*0.92], text: `${ftin(P)} person`, color: col, bold: true, small: true});
+  }
+  faces3d = F; lines3d = Ls; labels3d = Lb; heads3d = heads;
+}
+function setView(v){
+  const {W, L, H} = M;
+  cam.tx = W/2; cam.ty = L/2; cam.tz = H/2;
+  cam.dist = 2.5 * Math.max(W, L, H);
+  if (v === 'top') { cam.yaw = -Math.PI/2; cam.pitch = 1.45; }
+  else if (v === 'A') { cam.yaw = -Math.PI/2; cam.pitch = 0.18; }
+  else if (v === 'B') { cam.yaw = 0; cam.pitch = 0.18; }
+  else { cam.yaw = -2.15; cam.pitch = 0.5; }
+  render3D();
+}
+function render3D(){
+  if (!M) return;
+  const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
+  if (cv.width !== Math.round(cw*dpr) || cv.height !== Math.round(ch*dpr)) { cv.width = Math.round(cw*dpr); cv.height = Math.round(ch*dpr); }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, cw, ch);
+  const T = [cam.tx, cam.ty, cam.tz];
+  const eye = [T[0] + cam.dist*Math.cos(cam.pitch)*Math.cos(cam.yaw), T[1] + cam.dist*Math.cos(cam.pitch)*Math.sin(cam.yaw), T[2] + cam.dist*Math.sin(cam.pitch)];
+  const f = V.norm(V.sub(T, eye));
+  let rgt = V.cross(f, [0,0,1]); if (Math.hypot(...rgt) < 1e-6) rgt = [1,0,0]; rgt = V.norm(rgt);
+  const up = V.cross(rgt, f);
+  const focal = (ch/2) / Math.tan(20 * Math.PI/180);
+  const proj = p => { const v = V.sub(p, eye); const z = V.dot(v, f); return [cw/2 + focal*V.dot(v, rgt)/z, ch/2 - focal*V.dot(v, up)/z, z]; };
+  const light = V.norm([0.35, -0.55, 0.85]);
+  const edgeCol = css('--wall');
+  const list = [];
+  for (const F of faces3d) {
+    const toEye = V.sub(eye, F.c);
+    if (F.cull && V.dot(F.n, toEye) < 0) continue;
+    const P = F.pts.map(proj);
+    if (P.some(p => p[2] < 1)) continue;
+    let depth = 0; for (const p of P) depth += p[2]; depth /= P.length;
+    if (F.floor) depth = 1e9; else if (F.wall) depth = 1e8 + depth;
+    list.push({F, P, depth});
+  }
+  list.sort((a, b) => b.depth - a.depth);
+  for (const {F, P} of list) {
+    let nn = F.n; if (!F.cull && V.dot(nn, V.sub(eye, F.c)) < 0) nn = nn.map(x => -x);
+    const sh = 0.6 + 0.4 * Math.max(0, V.dot(nn, light));
+    cx.beginPath(); P.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1])); cx.closePath();
+    cx.fillStyle = rgbStr(F.color.map(x => Math.min(255, Math.round(x * sh))), F.alpha);
+    cx.fill();
+    if (F.edge) { cx.strokeStyle = edgeCol; cx.globalAlpha = F.wall || F.floor ? 0.35 : 0.55; cx.lineWidth = selected && F.k === selected ? 1.6 : 0.6; cx.stroke(); cx.globalAlpha = 1; }
+  }
+  for (const l of lines3d) {
+    const a = proj(l.a), b = proj(l.b); if (a[2] < 1 || b[2] < 1) continue;
+    cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]);
+    cx.strokeStyle = l.color; cx.lineWidth = l.w; cx.lineCap = 'round'; cx.setLineDash(l.dash ? [5, 4] : []); cx.stroke(); cx.setLineDash([]);
+  }
+  for (const h of heads3d) {
+    const c = proj(h.c); if (c[2] < 1) continue;
+    cx.beginPath(); cx.arc(c[0], c[1], Math.max(2, focal * h.r / c[2]), 0, Math.PI*2);
+    cx.lineWidth = 3; cx.strokeStyle = h.color; cx.stroke();
+  }
+  const bg = css('--panel');
+  for (const lb of labels3d) {
+    const p = proj(lb.p); if (p[2] < 1) continue;
+    cx.font = `${lb.bold ? 600 : 500} ${lb.small ? 10.5 : 12}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`;
+    const w = cx.measureText(lb.text).width, hh = lb.small ? 14 : 16;
+    cx.globalAlpha = 0.82; cx.fillStyle = bg;
+    cx.beginPath(); cx.roundRect ? cx.roundRect(p[0] - w/2 - 4, p[1] - hh/2, w + 8, hh, 4) : cx.rect(p[0] - w/2 - 4, p[1] - hh/2, w + 8, hh); cx.fill();
+    cx.globalAlpha = 1; cx.fillStyle = lb.color; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    cx.fillText(lb.text, p[0], p[1] + 0.5);
+  }
+}
+document.querySelectorAll('[data-t]').forEach(cb => {
+  cb.checked = !!S[cb.dataset.t];
+  cb.addEventListener('change', () => { S[cb.dataset.t] = cb.checked; save(); build3D(); render3D(); });
+});
+// orbit / zoom
+const ptrs = new Map(); let pinch0 = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0]-b[0], a[1]-b[1]); } });
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]); if (pinch0) cam.dist = clamp(cam.dist * pinch0 / d, 20, 5000); pinch0 = d; }
+  else { cam.yaw -= (e.clientX - prev[0]) * 0.008; cam.pitch = clamp(cam.pitch + (e.clientY - prev[1]) * 0.008, -0.2, 1.53); }
+  render3D();
+});
+const endPtr = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0; };
+cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.0012), 20, 5000); render3D(); }, {passive: false});
+cv.addEventListener('dblclick', () => setView('iso'));
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+if ('ResizeObserver' in window) new ResizeObserver(() => render3D()).observe(cv); else window.addEventListener('resize', render3D);
+
+/* ---------------- cards, notes, table ---------------- */
+function drawCards(){
+  const c = [];
+  const card = (k, v, s, cls = '') => c.push(`<div class="card ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`);
+  card('Risers', `${M.N} × ${inch(M.r, 3)}`, `Total rise ${inch(M.H)} (${ftin(M.H)})`, Math.abs(M.r - S.riser) < 0.005 ? 'good' : '');
+  card('Treads (walkline)', `${M.n} × ${inch(M.t)}`, `Target ${inch(+S.tread)}`, M.t < S.tread - 0.01 ? 'warn' : 'good');
+  card('Total run', inch(M.total, 1), `${ftin(M.total)} along walkline`);
+  card('Turning', `${num(M.turns * 360, 0)}°`, `${num(M.turns, 2)} turns · ${M.winders} winders`);
+  const hr = M.minHr;
+  card('Min headroom', isFinite(hr) ? inch(hr, 1) : '—', isFinite(hr) ? `${ftin(hr)} · target ${inch(M.target)}` : 'Nothing overhead', !isFinite(hr) || hr >= M.target ? 'good' : hr < 0 ? 'bad' : 'warn');
+  const mc = M.minClear;
+  card('Min clear above tread', isFinite(mc) ? inch(mc, 1) : '—', isFinite(mc) ? `${ftin(mc)} · ${ftin(M.personH)} person ${mc >= M.personH ? 'fits' : 'hits head'}` : 'Nothing overhead', !isFinite(mc) || mc - M.personH >= 3 ? 'good' : mc < M.personH ? 'bad' : 'warn');
+  card('Exit', `Wall ${M.exitWall}`, `${inch(M.exitPos, 1)} from corner ${START_CORNER[M.exitWall]}`);
+  card('2R + T', inch(M.twoRT), 'Comfort 24–25″');
+  document.getElementById('cards').innerHTML = c.join('');
+}
+function drawNotes(){
+  const li = ([lvl, txt]) => `<li class="${lvl}"><span class="tag">${{ok:'OK', warn:'Check', bad:'Problem', info:'Note'}[lvl]}</span><span>${txt}</span></li>`;
+  let h = `<ul class="notes">${M.tnotes.map(li).join('')}</ul>`;
+  if (M.cnotes.length) h += `<div class="notes-h">${S.code === 'spiral' ? 'IRC spiral-stair reference' : 'IRC standard/winder-stair reference'}</div><ul class="notes">${M.cnotes.map(li).join('')}</ul>`;
+  document.getElementById('notes').innerHTML = h;
+}
+function drawTable(){
+  const {steps, target, approachHr, approach} = M;
+  let h = `<thead><tr><th>Step</th><th>Top of tread</th><th>Walkline</th><th>Inner</th><th>Outer</th><th>Type</th><th>Wall</th><th title="Standing on the tread, up to the underside of the stair above">Clear above tread</th><th title="Code method: from the sloped nosing line">Headroom</th></tr></thead><tbody>`;
+  if (approach > 0) h += `<tr class="${selected === 0 ? 'sel' : ''}"><td>Floor</td><td>0″</td><td>—</td><td>—</td><td>—</td><td>Approach (${inch(approach,0)})</td><td></td><td>${isFinite(M.approachClear) ? inch(M.approachClear, 1) : '—'}</td><td class="${approachHr < target ? 'warn' : ''}">${isFinite(approachHr) ? inch(approachHr, 1) : '—'}</td></tr>`;
+  for (const s of steps) {
+    const cls = !isFinite(s.headroom) ? '' : s.headroom < 0 ? 'bad' : s.headroom < target ? 'warn' : '';
+    h += `<tr data-k="${s.k}" class="${selected === s.k ? 'sel' : ''}"><td>${s.k}</td><td>${inch(s.top, 2)} <span style="color:var(--muted)">(${ftin(s.top)})</span></td><td>${inch(s.uB - s.uA)}</td><td>${inch(s.inner)}</td><td>${inch(s.outer)}</td><td>${s.winder ? `Winder ${num(s.turnDeg,0)}°` : 'Straight'}</td><td>${s.wall}</td><td>${isFinite(s.clear) ? `${inch(s.clear, 1)} <span style="color:var(--muted)">(${ftin(s.clear)})</span>` : '—'}</td><td class="${cls}">${isFinite(s.headroom) ? inch(s.headroom, 1) : '—'}</td></tr>`;
+  }
+  h += `<tr><td>Top</td><td>${inch(M.H)} <span style="color:var(--muted)">(${ftin(M.H)})</span></td><td colspan="7" style="text-align:left;color:var(--muted)">Upper floor — riser ${M.N}</td></tr></tbody>`;
+  document.getElementById('tbl').innerHTML = h;
+}
+function select(k){ selected = selected === k ? null : k; build3D(); drawPlan(); drawElev(); drawTable(); render3D(); }
+document.getElementById('planSvg').addEventListener('click', e => { const k = e.target.closest('[data-k]'); if (k) select(+k.dataset.k); });
+document.getElementById('elevSvg').addEventListener('click', e => { const k = e.target.closest('[data-k]'); if (k) select(+k.dataset.k); });
+document.getElementById('tbl').addEventListener('click', e => { const tr = e.target.closest('tr[data-k]'); if (tr) select(+tr.dataset.k); });
+
+/* ---------------- main ---------------- */
+let first = true;
+function update(changed){
+  M = compute(S);
+  if (selected && selected > M.n) selected = null;
+  syncControls(changed);
+  document.querySelectorAll('[data-t]').forEach(cb => cb.checked = !!S[cb.dataset.t]);
+  drawCards(); drawNotes(); drawPlan(); drawElev(); drawTable(); build3D();
+  if (first || ['W','L','H'].includes(changed)) { setView('iso'); first = false; } else render3D();
+}
+document.getElementById('reset').addEventListener('click', () => { S = Object.assign({}, DEFAULTS); selected = null; save(); first = true; update(); });
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => update());
+buildControls();
+update();
+})();
+</script>
+</body>
+</html>
