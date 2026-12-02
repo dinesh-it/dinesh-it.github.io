@@ -368,6 +368,12 @@
             animation: fadeInUp 0.6s ease;
         }
     </style>
+<!-- Cronitor RUM -->
+<script async src="https://rum.cronitor.io/script.js"></script>
+<script>
+    window.cronitor = window.cronitor || function() { (window.cronitor.q = window.cronitor.q || []).push(arguments); };
+    cronitor('config', { clientKey: 'e7b7281ee8861ca118f9046e8c348429' });
+</script>
 </head>
 
 <body>

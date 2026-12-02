@@ -81,6 +81,12 @@ td.bad{color:var(--bad);font-weight:600}td.warn{color:var(--warn);font-weight:60
 @media (max-width:1250px){.views{grid-template-columns:1fr}}
 @media (max-width:900px){.layout{grid-template-columns:1fr;padding:10px}aside{position:static;max-height:none}#c3d{height:380px}}
 </style>
+<!-- Cronitor RUM -->
+<script async src="https://rum.cronitor.io/script.js"></script>
+<script>
+    window.cronitor = window.cronitor || function() { (window.cronitor.q = window.cronitor.q || []).push(arguments); };
+    cronitor('config', { clientKey: 'e7b7281ee8861ca118f9046e8c348429' });
+</script>
 </head>
 <body>
 <header>
