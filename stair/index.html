@@ -78,6 +78,15 @@ td.bad{color:var(--bad);font-weight:600}td.warn{color:var(--warn);font-weight:60
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
 .foot{font-size:11.5px;color:var(--muted)}
+#dragStatus{min-height:1.5em;margin-top:4px}
+#dragStatus.warn,#dlStatus.bad{color:var(--warn);font-weight:600}
+.btns select{font:inherit;font-size:12px;padding:2px 6px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--ink)}
+.btns button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.dlrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+.dlrow label{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.dlrow select{font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--ink)}
+.dlrow button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.dlrow button:disabled{opacity:.5;cursor:progress}
 @media (max-width:1250px){.views{grid-template-columns:1fr}}
 @media (max-width:900px){.layout{grid-template-columns:1fr;padding:10px}aside{position:static;max-height:none}#c3d{height:380px}}
 </style>
@@ -94,7 +103,7 @@ td.bad{color:var(--bad);font-weight:600}td.warn{color:var(--warn);font-weight:60
     <h1>Staircase Designer</h1>
     <div class="sub">Wrap-around stair planner · all dimensions in inches</div>
   </div>
-  <div class="btns"><button id="reset" title="Restore the preconfigured 60 × 72 in space">Reset to defaults</button></div>
+  <div class="btns"><button id="toDl" title="Jump to the PDF downloads">Download PDFs</button><button id="reset" title="Restore the preconfigured 60 × 72 in space">Reset to defaults</button></div>
 </header>
 
 <div class="layout">
@@ -120,16 +129,18 @@ td.bad{color:var(--bad);font-weight:600}td.warn{color:var(--warn);font-weight:60
           <span class="btns">
             <button data-view="iso">Reset</button><button data-view="top">Top</button>
             <button data-view="A">From A</button><button data-view="B">From B</button>
+            <button id="finalBtn" title="Realistic render with handrail, no annotations">Final look</button>
+            <select id="finalModel" title="Staircase model for the final look" aria-label="Staircase model"></select>
           </span>
         </h3>
-        <div class="toggles">
+        <div class="toggles" id="toggles3d">
           <label><input type="checkbox" data-t="v3dims"> Dimensions</label>
           <label><input type="checkbox" data-t="v3head"> Clear height between steps</label>
           <label><input type="checkbox" data-t="v3floor"> Height from floor</label>
           <label><input type="checkbox" data-t="v3person"> Person</label>
         </div>
         <canvas id="c3d"></canvas>
-        <div class="foot">Click a step (plan, table or side view) to show only its measurements. Drag to orbit · scroll or pinch to zoom. Walls nearest the camera are hidden.</div>
+        <div class="foot" id="dragStatus"></div>
       </div>
     </div>
     <div class="panel" id="elev">
@@ -144,6 +155,21 @@ td.bad{color:var(--bad);font-weight:600}td.warn{color:var(--warn);font-weight:60
     <div class="panel">
       <h3>Step schedule <small>Depths: walkline / inner (narrow) edge / outer (wall) edge. Headroom is measured from the sloped nosing line (code method), so it is a little less than the clear height above the tread.</small></h3>
       <div class="tablewrap"><table id="tbl"></table></div>
+    </div>
+    <div class="panel" id="dl">
+      <h3>Download PDFs <small>Printed in the light theme. 3D pages use the current camera angle, so orbit to the view you want first.</small></h3>
+      <div class="dlrow">
+        <label>Paper <select id="paper"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
+        <label>Units <select id="pdfUnits"><option value="in">Inches (1/16″)</option><option value="both">Inches + mm</option><option value="mm">Millimetres</option></select></label>
+      </div>
+      <div class="dlrow">
+        <button class="primary" data-pdf="fab" title="Setting-out, inner post heights, tread cut list and cutting templates">Fabrication sheet (for the workshop)</button>
+        <button class="primary" data-pdf="report">Full report</button>
+      </div>
+      <div class="dlrow">
+        <button data-pdf="plan">Top view</button><button data-pdf="elev">Side elevation</button><button data-pdf="3d">3D view</button><button data-pdf="final">Final look</button><button data-pdf="schedule">Step schedule &amp; checks</button>
+      </div>
+      <div class="foot" id="dlStatus"></div>
     </div>
   </main>
 </div>
@@ -160,7 +186,9 @@ const DEFAULTS = {
   exitMode:'auto', exitWall:'B', exitPos:36, loops:0,
   landing:0, floorThick:10, approach:24,
   headroom:84, personH:72, code:'irc',
-  v3dims:true, v3head:true, v3floor:true, v3person:true
+  v3dims:true, v3head:true, v3floor:true, v3person:true,
+  landingRect:false, dragEdit:true, lockRoom:true, lockH:true, lockRiser:false, lockTread:false,
+  finalLook:false, finalModel:'classic', railH:34, paper:'a4', pdfUnits:'in'
 };
 const KEY = 'staircase-designer-v2';
 let S = Object.assign({}, DEFAULTS);
@@ -291,7 +319,7 @@ function compute(p){
   const sweepPoly = (a, b) => {
     const ss = sweep(a, b), B = ss.map(bd);
     const Rs = dedupe(B.map(x => x.R)), Qs = dedupe(B.map(x => x.Q));
-    return { poly: dedupe([...Rs, ...Qs.slice().reverse()]), outerLen: pathLen(Rs), innerLen: pathLen(Qs) };
+    return { poly: dedupe([...Rs, ...Qs.slice().reverse()]), Rs, Qs, outerLen: pathLen(Rs), innerLen: pathLen(Qs) };
   };
 
   const s0 = sFromWall(p.entryWall, +p.entryPos);
@@ -317,12 +345,25 @@ function compute(p){
     const mid = bd((a+b)/2);
     const loop = Math.floor((uA + 1e-6) / Pw);
     const f = (loop + 0.5) / loopsCount;
-    steps.push({ k, top: k*r, uA, uB, poly: sp.poly, inner: sp.innerLen, outer: sp.outerLen,
+    steps.push({ k, top: k*r, uA, uB, poly: sp.poly, Rs: sp.Rs, Qs: sp.Qs, inner: sp.innerLen, outer: sp.outerLen,
       winder: dAng > 0.01, turnDeg: dAng*180/Math.PI, wall: wallOf(mid.R)[0], loop,
       label: [lerp(mid.Q[0], mid.R[0], f), lerp(mid.Q[1], mid.R[1], f)], riserLine: [bA.Q, bA.R] });
   }
-  const landing = clamp(+p.landing || 0, 0, Pw - 1);
-  const landingPoly = landing > 0 ? sweepPoly(sAt(total), sAt(total + landing)).poly : null;
+  let landing = clamp(+p.landing || 0, 0, Pw - 1), landingRect = null;
+  if (p.landingRect) { // platform from the top riser to the end of the next corner: a rectangle touching two walls
+    const ic = [[inner.x0,inner.y0],[inner.x1,inner.y0],[inner.x1,inner.y1],[inner.x0,inner.y1]];
+    const isFan = u => { const Q = clampTo(rectPoint(walk, sAt(u)), inner); return ic.some(c => dist(c, Q) < 1e-6); };
+    const se = sAt(total), ds = crit.map(c => mod(dir * (c - se), Pw)).filter(d => d > 1e-3).sort((a, b) => a - b);
+    landing = 0;
+    for (const dd of ds) if (isFan(total + dd - 0.01) && !isFan(total + dd + 0.01)) { landing = dd; break; }
+  }
+  const landingSweep = landing > 0 ? sweepPoly(sAt(total), sAt(total + landing)) : null;
+  const landingPoly = landingSweep ? landingSweep.poly : null;
+  if (p.landingRect && landingPoly) {
+    const xs = landingPoly.map(q => q[0]), ys = landingPoly.map(q => q[1]);
+    landingRect = {w: Math.max(...xs) - Math.min(...xs), l: Math.max(...ys) - Math.min(...ys)};
+    tnotes.push(['info', `Top landing platform ${inch(landingRect.w, 1)} × ${inch(landingRect.l, 1)} at upper-floor level, touching two walls. Its open sides get a guard rail in the final look.`]);
+  }
   const exitB = bd(sAt(total)), entryB = bd(s0);
   const [exitWall, exitPos] = wallOf(exitB.R);
 
@@ -411,8 +452,8 @@ function compute(p){
     cnotes.push([lvl, `Comfort: 2R + T = ${inch(twoRT)} (24–25″ is the classic comfortable range).`]);
   }
 
-  return { W, L, H, w, walkOff, d, outer, inner, walk, Pw, N, r, n, t, total, turns, dir, s0, sAt, bd, sweepPoly,
-    steps, landing, landingPoly, exitWall, exitPos, exitB, entryB, approach, prof, minHr, minAt, approachHr, minClear, minClearAt, approachClear, personH, loopsCount,
+  return { W, L, H, w, walkOff, d, outer, inner, walk, Pw, N, r, n, t, total, turns, dir, s0, sAt, bd, sweepPoly, sFromWall, nos,
+    steps, landing, landingPoly, landingSweep, landingRect, exitWall, exitPos, exitB, entryB, approach, prof, minHr, minAt, approachHr, minClear, minClearAt, approachClear, personH, loopsCount,
     thick, floorThick, target, twoRT, tnotes, cnotes, notes, minInner, winders: winders.length };
 }
 function rangeStr(arr){
@@ -449,13 +490,24 @@ const FIELDS = [
     {k:'exitPos', label:'Exit position', type:'pos', wallKey:'exitWall', show:p => p.exitMode === 'manual'},
     {k:'loops', label:'Extra full turns', min:0, max:6, step:1, show:p => p.exitMode === 'manual'},
     {k:'approach', label:'Floor checked before step 1', min:0, max:72, step:1, hint:'Headroom is also checked over this much floor at the foot.'},
-    {k:'landing', label:'Upper landing inside room', min:0, max:200, step:1, hint:'0 = the upper floor starts at the top riser (open well). More covers the steps below.'},
+    {k:'landingRect', label:'Rectangular landing platform at the top', type:'check', hint:'The stair arrives onto a square/rectangular platform that runs into the next corner, touching two walls, with a guard rail on its open sides.'},
+    {k:'landing', label:'Upper landing inside room', min:0, max:200, step:1, hint:'0 = the upper floor starts at the top riser (open well). More covers the steps below.', show:p => !p.landingRect},
     {k:'floorThick', label:'Upper floor thickness', min:0, max:24, step:0.5},
   ]],
   ['Headroom & code', [
     {k:'headroom', label:'Headroom target', min:60, max:120, step:0.5, hint:'84″ = 7′. Measured vertically from the sloped line through the step nosings (code method).'},
     {k:'personH', label:'Person height', min:24, max:96, step:0.5, hint:'Drawn in the 3D and side views at the tightest spot (or at the selected step).'},
     {k:'code', label:'Code reference', type:'select', options:[['irc','IRC — standard & winder stairs'],['spiral','IRC — spiral stairs'],['none','No code checks']]},
+  ]],
+  ['3D drag editing', [
+    {k:'dragEdit', label:'Edit by dragging in the 3D view', type:'check', hint:'Drag the green IN / orange OUT knobs, a step, or a wall. Empty space still orbits.'},
+    {k:'lockRoom', label:'Lock room size', type:'check', hint:'Unlock to resize the room by dragging a wall.', show:p => p.dragEdit},
+    {k:'lockH', label:'Lock floor-to-floor height', type:'check', hint:'Locked: dragging a step up/down changes the riser and the riser count. Unlocked: it keeps the count and changes the height.', show:p => p.dragEdit},
+    {k:'lockRiser', label:'Lock riser height', type:'check', show:p => p.dragEdit},
+    {k:'lockTread', label:'Lock tread depth', type:'check', hint:'Dragging a step along the stair changes the tread depth (Auto exit only — dragging OUT pins the exit).', show:p => p.dragEdit},
+  ]],
+  ['Final look & fabrication', [
+    {k:'railH', label:'Handrail height above nosing', min:24, max:48, step:0.5, hint:'Used for the final-look handrail and the fabrication sheet.'},
   ]],
 ];
 
@@ -468,7 +520,7 @@ function buildControls(){
     for (const f of items) {
       const id = 'f_' + f.k;
       if (f.type === 'readout') { html += `<div class="readout" id="${id}"></div>`; continue; }
-      if (f.type === 'check') { html += `<div class="field check" id="w_${f.k}"><input type="checkbox" id="${id}"><label for="${id}">${f.label}</label></div>`; continue; }
+      if (f.type === 'check') { html += `<div class="field check" id="w_${f.k}"><input type="checkbox" id="${id}"><label for="${id}">${f.label}</label>${f.hint ? `<div class="hint">${f.hint}</div>` : ''}</div>`; continue; }
       if (f.type === 'select' || f.type === 'wall') {
         const opts = f.type === 'wall' ? WALLS.map(x => [x, 'Wall ' + x]) : f.options;
         html += `<div class="field sel" id="w_${f.k}"><label for="${id}">${f.label}</label><select id="${id}">${opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`;
@@ -664,11 +716,14 @@ function drawElev(){
 }
 
 /* ---------------- 3D (small built-in renderer, no libraries) ---------------- */
-const cv = document.getElementById('c3d'), cx = cv.getContext('2d');
+const cv = document.getElementById('c3d');
 const cam = {yaw: -2.15, pitch: 0.5, dist: 0, tx: 0, ty: 0, tz: 0};
-let faces3d = [], lines3d = [], labels3d = [], heads3d = [];
+let faces3d = [], lines3d = [], labels3d = [], heads3d = [], handles3d = [];
+let view3d = null;      // last on-screen projection + painted faces (for picking)
+let exporting = false;  // hides drag handles in PDF snapshots
 const V = {
   sub: (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+  add: (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]],
   dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
   cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
   norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
@@ -691,13 +746,231 @@ function prism(poly, z0, z1, color, opt){
   }
   return out;
 }
+// rectangular bar from a to b (handrail segments)
+function bar(a, b, wd, ht, color, opt){
+  const d = V.sub(b, a);
+  let s = V.cross(d, [0,0,1]); if (Math.hypot(...s) < 1e-6) s = [1,0,0];
+  s = V.norm(s).map(x => x * wd/2);
+  let u = V.norm(V.cross(s, d)); if (u[2] < 0) u = u.map(x => -x); u = u.map(x => x * ht/2);
+  const P = (p, i, j) => [p[0] + i*s[0] + j*u[0], p[1] + i*s[1] + j*u[1], p[2] + i*s[2] + j*u[2]];
+  return [
+    face([P(a,-1,1), P(a,1,1), P(b,1,1), P(b,-1,1)], u, color, opt),
+    face([P(a,-1,-1), P(a,1,-1), P(b,1,-1), P(b,-1,-1)], u.map(x => -x), color, opt),
+    face([P(a,1,-1), P(a,1,1), P(b,1,1), P(b,1,-1)], s, color, opt),
+    face([P(a,-1,-1), P(a,-1,1), P(b,-1,1), P(b,-1,-1)], s.map(x => -x), color, opt),
+  ];
+}
+const sq = (p, h) => [[p[0]-h, p[1]-h], [p[0]+h, p[1]-h], [p[0]+h, p[1]+h], [p[0]-h, p[1]+h]];
+const wallQuads = (W, L) => [['A',[0,0],[W,0],[0,1]], ['B',[W,0],[W,L],[-1,0]], ['C',[W,L],[0,L],[0,-1]], ['D',[0,L],[0,0],[1,0]]];
+
+/* handrail geometry on the open (well) side — shared by the final look and the fabrication sheet */
+function railModel(){
+  const {steps, r, t, n, total, sAt, inner, walk, nos, thick, H, landing, bd} = M;
+  const off = Math.min(1.5, M.walkOff * 0.5);
+  const rr = {x0: inner.x0 - off, y0: inner.y0 - off, x1: inner.x1 + off, y1: inner.y1 + off};
+  const railH = +S.railH || 34, end = total + landing;
+  const pt = u => clampTo(rectPoint(walk, sAt(u)), rr);
+  const z = u => (u > total + 1e-9 ? H : nos(u)) + railH;
+  const corners = [[rr.x0, rr.y0], [rr.x1, rr.y0], [rr.x1, rr.y1], [rr.x0, rr.y1]];
+  const atCorner = p => corners.some(c => dist(c, p) < 0.05);
+  const stepIdx = u => u > total + 1e-9 ? n : Math.min(n - 1, Math.floor(u / t + 1e-9));
+  const keys = []; let prev = null;
+  for (let u = 0; ; u = Math.min(end, u + 0.25)) {
+    const p = pt(u), c = atCorner(p), k = stepIdx(u);
+    if (!prev || c !== prev.c || k !== prev.k || u >= end) keys.push({u, p, c, k});
+    prev = {c, k};
+    if (u >= end) break;
+  }
+  const segs = [], posts = [], runs = [];
+  const addPost = (u0, u1, kind) => posts.push({p: pt(u0), z0: (u0 > total + 1e-9 ? H : r * (stepIdx(u0) + 1)) - thick, z1: z(u1) + 3, u0, u1, kind});
+  addPost(0, 0, 'start');
+  let run = null;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i+1];
+    if (a.c) { if (run == null) run = a.u; continue; }
+    if (run != null) { runs.push({p: pt(run), u0: run, u1: a.u}); addPost(run, a.u, 'corner'); run = null; }
+    if (dist(a.p, b.p) > 0.2) segs.push([[a.p[0], a.p[1], z(a.u)], [b.p[0], b.p[1], z(b.u)]]);
+  }
+  if (run != null) { runs.push({p: pt(run), u0: run, u1: end}); addPost(run, end, 'corner'); }
+  else addPost(end, end, 'end');
+  const balusters = [];
+  steps.forEach(s => [0.25, 0.75].forEach(f => {
+    const u = s.uA + (s.uB - s.uA) * f, p = pt(u);
+    if (corners.some(c => dist(c, p) < 3)) return;
+    balusters.push({p, z0: s.top, z1: z(u) - 0.8, k: s.k});
+  }));
+  let guard = null;
+  if (landing > 0) { // landing: balusters along the open inner side, plus a guard across the far open edge
+    for (let u = total + 2.5; u < end - 1; u += 4.5) { const p = pt(u); if (!corners.some(c => dist(c, p) < 3)) balusters.push({p, z0: H, z1: z(u) - 0.8}); }
+    const e = bd(sAt(end)), a = pt(end), dv = [e.R[0] - e.Q[0], e.R[1] - e.Q[1]], l = Math.hypot(...dv) || 1;
+    const b = [e.R[0] - dv[0] / l * 1.5, e.R[1] - dv[1] / l * 1.5], zz = H + railH;
+    if (dist(a, b) > 2) {
+      guard = {a, b};
+      segs.push([[a[0], a[1], zz], [b[0], b[1], zz]]);
+      posts.push({p: b, z0: H, z1: zz + 3, kind: 'wall'});
+      const nb = Math.floor(dist(a, b) / 4.5);
+      for (let i = 1; i < nb; i++) balusters.push({p: [lerp(a[0], b[0], i / nb), lerp(a[1], b[1], i / nb)], z0: H, z1: zz - 0.8});
+    }
+  }
+  return {segs, posts, runs, balusters, guard, railH, z, pt, len: segs.reduce((a, [p, q]) => a + Math.hypot(q[0]-p[0], q[1]-p[1], q[2]-p[2]), 0)};
+}
+
+/* box with vertical sides from p0 to p1, top edge sloping from t0 to t1, depth D below the top (clamped at the floor) */
+function plate(p0, p1, t0, t1, D, wd, color, opt){
+  const dx = p1[0]-p0[0], dy = p1[1]-p0[1], l = Math.hypot(dx, dy); if (l < 1e-6) return [];
+  const nx = -dy / l * wd / 2, ny = dx / l * wd / 2, b0 = Math.max(0, t0 - D), b1 = Math.max(0, t1 - D);
+  const A = (p, sg, zz) => [p[0] + sg*nx, p[1] + sg*ny, zz];
+  return [
+    face([A(p0,1,t0), A(p1,1,t1), A(p1,-1,t1), A(p0,-1,t0)], [0,0,1], color, opt),
+    face([A(p0,1,b0), A(p1,1,b1), A(p1,-1,b1), A(p0,-1,b0)], [0,0,-1], color, opt),
+    face([A(p0,1,b0), A(p1,1,b1), A(p1,1,t1), A(p0,1,t0)], [nx, ny, 0], color, opt),
+    face([A(p0,-1,b0), A(p1,-1,b1), A(p1,-1,t1), A(p0,-1,t0)], [-nx, -ny, 0], color, opt),
+    face([A(p0,1,b0), A(p0,-1,b0), A(p0,-1,t0), A(p0,1,t0)], [-dx, -dy, 0], color, opt),
+    face([A(p1,1,b1), A(p1,-1,b1), A(p1,-1,t1), A(p1,1,t1)], [dx, dy, 0], color, opt),
+  ];
+}
+/* final-look models: real structure, not just colours. risers: 'user' follows the sidebar checkbox */
+const MODELS = {
+  classic:    {name: 'Classic timber',          struct: 'timber', tread: [172,114,62],  vary: 0.022, risers: 'user',   riser: [242,238,230], stringer: [240,236,228], core: [240,236,228], rail: [112,70,36],   post: [112,70,36],   bal: 'bars',  balC: [46,46,50],    floor: [[218,211,198],[206,198,184]], wall: [238,233,224]},
+  walnut:     {name: 'Walnut + white spindles', struct: 'timber', tread: [104,66,40],   vary: 0.03,  risers: 'closed', riser: [246,244,238], stringer: [246,244,238], core: [246,244,238], rail: [92,56,32],    post: [246,244,238], bal: 'bars',  balC: [246,244,238], floor: [[200,182,156],[188,170,144]], wall: [242,238,230]},
+  industrial: {name: 'Industrial steel',        struct: 'steel',  tread: [92,96,102],   vary: 0.01,  risers: 'open',   riser: [70,72,76],    stringer: [38,40,44],    core: [38,40,44],    rail: [34,34,37],    post: [34,34,37],    bal: 'flat',  balC: [34,34,37],    floor: [[120,118,114],[108,106,102]], wall: [196,192,186]},
+  floating:   {name: 'Cantilever oak + glass',  struct: 'cantilever', tread: [214,178,128], vary: 0.015, risers: 'open', riser: [240,240,240], stringer: [176,180,186], core: [246,245,242], rail: [190,194,200], post: [190,194,200], bal: 'glass', balC: [170,210,225], floor: [[236,234,230],[228,226,221]], wall: [246,245,242]},
+  marble:     {name: 'Concrete + marble',       struct: 'solid',  tread: [238,236,232], vary: 0.01,  risers: 'closed', riser: [222,218,212], stringer: [232,229,224], core: [232,229,224], rail: [178,182,188], post: [178,182,188], bal: 'thin',  balC: [170,174,180], floor: [[244,242,238],[226,223,218]], wall: [240,236,228], cap: 1.25},
+  concrete:   {name: 'Fair-faced concrete',     struct: 'solid',  tread: [150,150,146], vary: 0.008, risers: 'closed', riser: [146,146,142], stringer: [150,150,146], core: [150,150,146], rail: [28,28,30],    post: [28,28,30],    bal: 'flat',  balC: [28,28,30],    floor: [[176,172,164],[164,160,152]], wall: [222,220,214], cap: 0},
+};
+const finalModel = () => MODELS[S.finalModel] || MODELS.classic;
+const hasCore = () => { const wx = M.inner.x1 - M.inner.x0, wy = M.inner.y1 - M.inner.y0; return wx > 0.1 && wy > 0.1 && Math.min(wx, wy) < 14; };
+function modelDesc(){
+  const md = finalModel(), core = hasCore();
+  const d = {
+    timber: `Timber stair: treads${md.risers === 'open' ? '' : ' and risers'} housed in a wall stringer fixed to the walls and ${core ? 'in a boxed central core wall (the well is too narrow for posts)' : 'an inner stringer carried by full-height newel posts at the inner corners'}.`,
+    steel: `Steel stair: plate treads on channel stringers — one bolted to the walls, ${core ? 'the other welded to a central steel core column' : 'the other on the inner side, carried by full-height steel posts'}. Open risers.`,
+    solid: `Reinforced-concrete flight bearing on the walls${core ? ' and a central core wall' : ''}, stepped soffit${md.cap ? ', marble treads and risers' : ', fair-faced finish'}.`,
+    cantilever: `Treads cantilever from a load-bearing wall${core ? ' and bear on a central core' : ' and are tied to an inner steel plate stringer that also carries the glass'}. Needs a masonry/concrete wall or a hidden steel wall stringer.`,
+  }[md.struct];
+  return d + (M.landingRect ? ' Top landing platform with a guard rail.' : '');
+}
+function buildFinal(F){
+  const {W, L, H, steps, r, t, n, thick, total, landing, landingPoly, floorThick, inner, walk, sAt, nos, bd} = M;
+  const md = finalModel(), core = hasCore(), end = total + landing;
+  const tile = 24;
+  for (let x = 0; x < W - 1e-6; x += tile) for (let y = 0; y < L - 1e-6; y += tile) {
+    const x1 = Math.min(W, x + tile), y1 = Math.min(L, y + tile), alt = (Math.round(x/tile) + Math.round(y/tile)) % 2;
+    F.push(face([[x,y,0],[x1,y,0],[x1,y1,0],[x,y1,0]], [0,0,1], md.floor[alt], {floor: true, edgeA: 0.18}));
+  }
+  wallQuads(W, L).forEach(([id, a, b, nn]) => F.push(face([[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],H],[a[0],a[1],H]], [nn[0], nn[1], 0], md.wall, {wall: id, edgeA: 0.15})));
+  const closed = md.risers === 'user' ? S.risers : md.risers === 'closed';
+  const stepIdx = u => u > total + 1e-9 ? n : Math.min(n - 1, Math.floor(u / t + 1e-9));
+  const zTop = (u, lift) => (u > total + 1e-9 ? H : nos(u) + lift);
+  const tone = (c, k) => { const v = 1 + (((k * 37) % 7) - 3) * md.vary; return c.map(x => clamp(Math.round(x * v), 0, 255)); };
+  // riser cladding, nudged in front of the step so it wins the depth sort
+  const riserFace = (s, z0, z1, col) => {
+    const [Q, R] = s.riserLine, mid = [(Q[0]+R[0])/2, (Q[1]+R[1])/2], c = s.label;
+    let nx = -(R[1]-Q[1]), ny = R[0]-Q[0]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    if ((c[0]-mid[0])*nx + (c[1]-mid[1])*ny > 0) { nx = -nx; ny = -ny; }
+    const o = 0.08;
+    F.push(face([[Q[0]+nx*o,Q[1]+ny*o,z0],[R[0]+nx*o,R[1]+ny*o,z0],[R[0]+nx*o,R[1]+ny*o,z1],[Q[0]+nx*o,Q[1]+ny*o,z1]], null, col, {cull: false, k: s.k, edgeA: 0.2}));
+  };
+  // ---- treads / flight
+  steps.forEach(s => {
+    const col = tone(md.tread, s.k);
+    if (md.struct === 'solid') {
+      const cap = md.cap || 0, bot = Math.max(0, s.top - r - 6);
+      F.push(...prism(s.poly, bot, s.top - cap, md.stringer, {k: s.k, edgeA: 0.2}));
+      if (cap) F.push(...prism(s.poly, s.top - cap, s.top, col, {k: s.k, edgeA: 0.25}));
+      if (cap) riserFace(s, s.top - r, s.top - cap, md.riser);
+    } else {
+      F.push(...prism(s.poly, s.top - thick, s.top, col, {k: s.k, edgeA: 0.22}));
+      if (closed) riserFace(s, s.top - r, s.top - thick, md.riser);
+    }
+  });
+  if (landingPoly) F.push(...prism(landingPoly, H - (md.struct === 'solid' ? Math.max(floorThick, 6) : Math.max(thick, Math.min(floorThick, 10))), H, tone(md.tread, 3), {edgeA: 0.22}));
+  // ---- central core when the well is too narrow for posts
+  if (core) F.push(...prism([[inner.x0,inner.y0],[inner.x1,inner.y0],[inner.x1,inner.y1],[inner.x0,inner.y1]], 0, H + (+S.railH || 34) + 3, md.core, {edgeA: 0.25}));
+  // ---- wall stringer (timber / steel): fixed to the walls under the outer ends of the treads
+  if (md.struct === 'timber' || md.struct === 'steel') {
+    const inward = {A: [0,1], B: [-1,0], C: [0,-1], D: [1,0]}, wd = md.struct === 'steel' ? 2.5 : 1.5, D = md.struct === 'steel' ? 8 : r + 8;
+    const cornerOf = {AB: [W,0], BC: [W,L], CD: [0,L], AD: [0,0]};
+    const Rp = u => bd(sAt(u)).R, wallAt = p => wallFromPoint(p)[0];
+    const keys = []; let prevW = null;
+    for (let u = 0; ; u = Math.min(end, u + 0.25)) {
+      const R = Rp(u), wl = wallAt(R), k = stepIdx(u);
+      if (prevW && wl !== prevW.wl) {
+        const c = cornerOf[[prevW.wl, wl].sort().join('')];
+        if (c) keys.push({u, p: [c[0] === 0 ? wd/2 : W - wd/2, c[1] === 0 ? wd/2 : L - wd/2]});
+      }
+      if (!prevW || wl !== prevW.wl || k !== prevW.k || u >= end) keys.push({u, p: [R[0] + inward[wl][0]*wd/2, R[1] + inward[wl][1]*wd/2]});
+      prevW = {wl, k};
+      if (u >= end) break;
+    }
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i+1];
+      if (dist(a.p, b.p) > 0.2) F.push(...plate(a.p, b.p, zTop(a.u, 2), zTop(b.u, 2), D, wd, md.stringer, {edgeA: 0.25, bias: 3}));
+    }
+  }
+  // ---- inner stringer (timber / steel / cantilever) along the open edge, unless there is a core
+  const R = railModel();
+  if (!core && md.struct !== 'solid') {
+    const pin = u => clampTo(rectPoint(walk, sAt(u)), inner);
+    const wd = md.struct === 'timber' ? 1.5 : md.struct === 'steel' ? 2.5 : 0.6, D = md.struct === 'timber' ? r + 8 : md.struct === 'steel' ? 8 : 9;
+    const ic = [[inner.x0,inner.y0],[inner.x1,inner.y0],[inner.x1,inner.y1],[inner.x0,inner.y1]];
+    const isC = p => ic.some(c => dist(c, p) < 0.05);
+    const keys = []; let pv = null;
+    for (let u = 0; ; u = Math.min(end, u + 0.25)) {
+      const p = pin(u), c = isC(p), k = stepIdx(u);
+      if (!pv || c !== pv.c || k !== pv.k || u >= end) keys.push({u, p});
+      pv = {c, k};
+      if (u >= end) break;
+    }
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i+1];
+      if (dist(a.p, b.p) > 0.2) F.push(...plate(a.p, b.p, zTop(a.u, md.struct === 'cantilever' ? 0 : 2), zTop(b.u, md.struct === 'cantilever' ? 0 : 2), D, wd, md.stringer, {edgeA: 0.25, bias: 3}));
+    }
+  }
+  // ---- posts: full-height newels at the inner corners for timber/steel, so the inner stringer and rail are carried to the floor
+  const glass = md.bal === 'glass', postHalf = md.struct === 'timber' ? 1.75 : glass || md.bal === 'thin' ? 0.9 : 1.25;
+  const byCorner = {};
+  R.posts.forEach(p => {
+    if (core && p.kind !== 'wall') return;                 // rail is fixed to the core instead
+    if (glass && p.kind === 'corner') return;              // glass is self-supporting between clamps
+    let z0 = p.z0;
+    if ((md.struct === 'timber' || md.struct === 'steel') && (p.kind === 'corner' || p.kind === 'start')) z0 = 0;
+    if (p.kind === 'corner') { const key = p.p.map(v => v.toFixed(2)).join(','); const o = byCorner[key]; if (o) { o.z0 = Math.min(o.z0, z0); o.z1 = Math.max(o.z1, p.z1); return; } byCorner[key] = {p: p.p, z0, z1: p.z1}; return; }
+    F.push(...prism(sq(p.p, postHalf), z0, p.z1, md.post, {edgeA: 0.3}));
+  });
+  Object.values(byCorner).forEach(p => F.push(...prism(sq(p.p, postHalf), p.z0, p.z1, md.post, {edgeA: 0.3})));
+  // ---- handrail: continuous, with vertical goosenecks where it turns an inner corner
+  const rw = glass ? 1.6 : 2.4, rh = glass ? 1.2 : 1.6;
+  R.segs.forEach(([a, b]) => F.push(...bar(a, b, rw, rh, md.rail, {edgeA: 0.15})));
+  R.runs.forEach(rn => { const a = [rn.p[0], rn.p[1], R.z(rn.u0)], b = [rn.p[0], rn.p[1], R.z(rn.u1)]; if (b[2] - a[2] > 0.5) F.push(...bar(a, b, rw, rh, md.rail, {edgeA: 0.15})); });
+  if (core) R.segs.forEach(([a, b]) => { // wall brackets from the core to the rail, roughly every 36"
+    const l = Math.hypot(b[0]-a[0], b[1]-a[1]), nb = Math.max(1, Math.round(l / 36));
+    for (let i = 0; i < nb; i++) {
+      const f = (i + 0.5) / nb, p = [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f) - 0.8], q = clampTo(p, inner);
+      if (dist(p, q) > 0.3 && dist(p, q) < 3) F.push(...bar([q[0], q[1], p[2] - 1.5], [p[0], p[1], p[2] - 1.5], 0.5, 0.5, md.post, {edge: false}));
+    }
+  });
+  // ---- infill
+  const onCore = p => core && dist(p, clampTo(p, inner)) < 2;
+  if (glass) R.segs.forEach(([a, b]) => {
+    if (onCore(a) && onCore(b)) return;
+    const g = R.railH - 3;
+    F.push(face([[a[0],a[1],a[2] - g],[b[0],b[1],b[2] - g],[b[0],b[1],b[2] - 1.5],[a[0],a[1],a[2] - 1.5]], null, md.balC, {cull: false, alpha: 0.28, edgeA: 0.35}));
+  });
+  else R.balusters.forEach(b => {
+    if (onCore(b.p)) return;
+    F.push(...prism(md.bal === 'flat' ? [[b.p[0]-0.6,b.p[1]-0.2],[b.p[0]+0.6,b.p[1]-0.2],[b.p[0]+0.6,b.p[1]+0.2],[b.p[0]-0.6,b.p[1]+0.2]] : sq(b.p, md.bal === 'thin' ? 0.25 : 0.375), b.z0, b.z1, md.balC, {edge: false}));
+  });
+}
+
 function build3D(){
-  const {W, L, H, steps, n, r, thick, landingPoly, floorThick, entryB, exitB, sweepPoly, sAt, total, bd} = M;
-  const F = [], Ls = [];
+  const {W, L, H, steps, n, r, thick, landingPoly, floorThick, entryB, sweepPoly, sAt, total, bd} = M;
+  const F = [], Ls = [], Lb = [], heads = [], hs = [];
+  faces3d = F; lines3d = Ls; labels3d = Lb; heads3d = heads; handles3d = hs;
+  if (S.finalLook) { buildFinal(F); return; }
   const floorC = hex2rgb(css('--floor3d')), wallC = hex2rgb(css('--wall3d'));
   F.push(face([[0,0,0],[W,0,0],[W,L,0],[0,L,0]], [0,0,1], floorC, {floor: true}));
-  const walls = [ [[0,0],[W,0],[0,1]], [[W,0],[W,L],[-1,0]], [[W,L],[0,L],[0,-1]], [[0,L],[0,0],[1,0]] ];
-  walls.forEach(([a, b, nn]) => F.push(face([[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],H],[a[0],a[1],H]], [nn[0], nn[1], 0], wallC, {wall: true})));
+  wallQuads(W, L).forEach(([id, a, b, nn]) => F.push(face([[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],H],[a[0],a[1],H]], [nn[0], nn[1], 0], wallC, {wall: id})));
   steps.forEach(s => {
     const col = selected === s.k ? hex2rgb(css('--accent')) : stepColor(s.k, n);
     F.push(...prism(s.poly, s.top - thick, s.top, col, {k: s.k}));
@@ -712,9 +985,8 @@ function build3D(){
   const ex = bd(sAt(total));
   Ls.push({a: [ex.Q[0], ex.Q[1], H], b: [ex.R[0], ex.R[1], H], color: css('--exit'), w: 4});
   Ls.push({a: [entryB.Q[0], entryB.Q[1], 0.2], b: [entryB.R[0], entryB.R[1], 0.2], color: css('--entry'), w: 4});
-  // top-of-wall outline = upper floor level
   [[0,0],[W,0],[W,L],[0,L]].forEach((p, i, arr) => { const q = arr[(i+1) % 4]; Ls.push({a: [p[0],p[1],H], b: [q[0],q[1],H], color: css('--muted'), w: 1, dash: true}); });
-  const Lb = [], ink = css('--ink'), okC = css('--ok'), badC = css('--bad'), heads = [];
+  const ink = css('--ink'), okC = css('--ok'), badC = css('--bad');
   if (S.v3dims) {
     const off = Math.max(W, L) * 0.1, tk = off * 0.35;
     const dimLine = (a, b, ta, tb, text) => {
@@ -726,9 +998,11 @@ function build3D(){
     dimLine([-off,0,0], [-off,L,0], [[0,0,0],[-off-tk,0,0]], [[0,L,0],[-off-tk,L,0]], `D · ${num(L)}″ (${ftin(L)})`);
     dimLine([W+off*1.2,-off*1.2,0], [W+off*1.2,-off*1.2,H], [[W,0,0],[W+off*1.5,-off*1.5,0]], [[W,0,H],[W+off*1.5,-off*1.5,H]], `${num(H)}″ (${ftin(H)}) floor to floor`);
     [['A', W/2, 0], ['B', W, L/2], ['C', W/2, L], ['D', 0, L/2]].forEach(([t, x, y]) => Lb.push({p: [x, y, H], text: `Wall ${t}`, color: css('--muted'), small: true, bold: true}));
-    const eb = entryB;
-    Lb.push({p: [(eb.Q[0]+eb.R[0])/2, (eb.Q[1]+eb.R[1])/2, 0.5], text: `IN · ${num(M.w)}″ wide`, color: css('--entry'), bold: true});
-    Lb.push({p: [(ex.Q[0]+ex.R[0])/2, (ex.Q[1]+ex.R[1])/2, H + 2], text: `OUT · wall ${M.exitWall}`, color: css('--exit'), bold: true});
+    if (!S.dragEdit || exporting) {
+      const eb = entryB;
+      Lb.push({p: [(eb.Q[0]+eb.R[0])/2, (eb.Q[1]+eb.R[1])/2, 0.5], text: `IN · ${num(M.w)}″ wide`, color: css('--entry'), bold: true});
+      Lb.push({p: [(ex.Q[0]+ex.R[0])/2, (ex.Q[1]+ex.R[1])/2, H + 2], text: `OUT · wall ${M.exitWall}`, color: css('--exit'), bold: true});
+    }
     steps.forEach(s => Lb.push({p: [s.label[0], s.label[1], s.top + 0.3], text: selected === s.k ? `${s.k} · ${ftin(s.top)}` : `${s.k}`, color: ink, small: selected !== s.k, bold: selected === s.k}));
   }
   if (S.v3head) {
@@ -763,7 +1037,10 @@ function build3D(){
     heads.push({c: [x, y, z + P*0.92], r: P*0.075, color: col});
     Lb.push({p: [x + sw*2, y, z + P*0.92], text: `${ftin(P)} person`, color: col, bold: true, small: true});
   }
-  faces3d = F; lines3d = Ls; labels3d = Lb; heads3d = heads;
+  if (S.dragEdit && !exporting) {
+    hs.push({type: 'entry', p: [(entryB.Q[0]+entryB.R[0])/2, (entryB.Q[1]+entryB.R[1])/2, 0.3], color: css('--entry'), text: 'IN'});
+    hs.push({type: 'exit', p: [(ex.Q[0]+ex.R[0])/2, (ex.Q[1]+ex.R[1])/2, H], color: css('--exit'), text: 'OUT'});
+  }
 }
 function setView(v){
   const {W, L, H} = M;
@@ -775,21 +1052,26 @@ function setView(v){
   else { cam.yaw = -2.15; cam.pitch = 0.5; }
   render3D();
 }
-function render3D(){
+// target: {canvas, w, h, dpr, bg} for off-screen (PDF) renders; omitted = the on-screen canvas
+function render3D(target){
   if (!M) return;
-  const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
-  if (cv.width !== Math.round(cw*dpr) || cv.height !== Math.round(ch*dpr)) { cv.width = Math.round(cw*dpr); cv.height = Math.round(ch*dpr); }
-  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  cx.clearRect(0, 0, cw, ch);
-  const T = [cam.tx, cam.ty, cam.tz];
-  const eye = [T[0] + cam.dist*Math.cos(cam.pitch)*Math.cos(cam.yaw), T[1] + cam.dist*Math.cos(cam.pitch)*Math.sin(cam.yaw), T[2] + cam.dist*Math.sin(cam.pitch)];
-  const f = V.norm(V.sub(T, eye));
+  const T = target || {canvas: cv, w: cv.clientWidth, h: cv.clientHeight, dpr: window.devicePixelRatio || 1};
+  const c = T.canvas, g = c.getContext('2d'), dpr = T.dpr, cw = T.w, ch = T.h;
+  if (!cw || !ch) return;
+  if (c.width !== Math.round(cw*dpr) || c.height !== Math.round(ch*dpr)) { c.width = Math.round(cw*dpr); c.height = Math.round(ch*dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, cw, ch);
+  if (S.finalLook) { const gr = g.createLinearGradient(0, 0, 0, ch); gr.addColorStop(0, '#eef2f6'); gr.addColorStop(1, '#c6ced8'); g.fillStyle = gr; g.fillRect(0, 0, cw, ch); }
+  else if (T.bg) { g.fillStyle = T.bg; g.fillRect(0, 0, cw, ch); }
+  const Tg = [cam.tx, cam.ty, cam.tz];
+  const eye = [Tg[0] + cam.dist*Math.cos(cam.pitch)*Math.cos(cam.yaw), Tg[1] + cam.dist*Math.cos(cam.pitch)*Math.sin(cam.yaw), Tg[2] + cam.dist*Math.sin(cam.pitch)];
+  const f = V.norm(V.sub(Tg, eye));
   let rgt = V.cross(f, [0,0,1]); if (Math.hypot(...rgt) < 1e-6) rgt = [1,0,0]; rgt = V.norm(rgt);
   const up = V.cross(rgt, f);
   const focal = (ch/2) / Math.tan(20 * Math.PI/180);
   const proj = p => { const v = V.sub(p, eye); const z = V.dot(v, f); return [cw/2 + focal*V.dot(v, rgt)/z, ch/2 - focal*V.dot(v, up)/z, z]; };
   const light = V.norm([0.35, -0.55, 0.85]);
-  const edgeCol = css('--wall');
+  const edgeCol = S.finalLook ? '#2a2520' : css('--wall');
   const list = [];
   for (const F of faces3d) {
     const toEye = V.sub(eye, F.c);
@@ -797,59 +1079,231 @@ function render3D(){
     const P = F.pts.map(proj);
     if (P.some(p => p[2] < 1)) continue;
     let depth = 0; for (const p of P) depth += p[2]; depth /= P.length;
-    if (F.floor) depth = 1e9; else if (F.wall) depth = 1e8 + depth;
+    if (F.floor) depth = 1e9 + depth; else if (F.wall) depth = 1e8 + depth; else if (F.bias) depth -= F.bias;
     list.push({F, P, depth});
   }
   list.sort((a, b) => b.depth - a.depth);
   for (const {F, P} of list) {
     let nn = F.n; if (!F.cull && V.dot(nn, V.sub(eye, F.c)) < 0) nn = nn.map(x => -x);
     const sh = 0.6 + 0.4 * Math.max(0, V.dot(nn, light));
-    cx.beginPath(); P.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1])); cx.closePath();
-    cx.fillStyle = rgbStr(F.color.map(x => Math.min(255, Math.round(x * sh))), F.alpha);
-    cx.fill();
-    if (F.edge) { cx.strokeStyle = edgeCol; cx.globalAlpha = F.wall || F.floor ? 0.35 : 0.55; cx.lineWidth = selected && F.k === selected ? 1.6 : 0.6; cx.stroke(); cx.globalAlpha = 1; }
+    g.beginPath(); P.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath();
+    g.fillStyle = rgbStr(F.color.map(x => Math.min(255, Math.round(x * sh))), F.alpha);
+    g.fill();
+    if (F.edge) { g.strokeStyle = edgeCol; g.globalAlpha = F.edgeA ?? (F.wall || F.floor ? 0.35 : 0.55); g.lineWidth = selected && F.k === selected ? 1.6 : 0.6; g.stroke(); g.globalAlpha = 1; }
   }
   for (const l of lines3d) {
     const a = proj(l.a), b = proj(l.b); if (a[2] < 1 || b[2] < 1) continue;
-    cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]);
-    cx.strokeStyle = l.color; cx.lineWidth = l.w; cx.lineCap = 'round'; cx.setLineDash(l.dash ? [5, 4] : []); cx.stroke(); cx.setLineDash([]);
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]);
+    g.strokeStyle = l.color; g.lineWidth = l.w; g.lineCap = 'round'; g.setLineDash(l.dash ? [5, 4] : []); g.stroke(); g.setLineDash([]);
   }
   for (const h of heads3d) {
-    const c = proj(h.c); if (c[2] < 1) continue;
-    cx.beginPath(); cx.arc(c[0], c[1], Math.max(2, focal * h.r / c[2]), 0, Math.PI*2);
-    cx.lineWidth = 3; cx.strokeStyle = h.color; cx.stroke();
+    const p = proj(h.c); if (p[2] < 1) continue;
+    g.beginPath(); g.arc(p[0], p[1], Math.max(2, focal * h.r / p[2]), 0, Math.PI*2);
+    g.lineWidth = 3; g.strokeStyle = h.color; g.stroke();
   }
   const bg = css('--panel');
-  for (const lb of labels3d) {
-    const p = proj(lb.p); if (p[2] < 1) continue;
-    cx.font = `${lb.bold ? 600 : 500} ${lb.small ? 10.5 : 12}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`;
-    const w = cx.measureText(lb.text).width, hh = lb.small ? 14 : 16;
-    cx.globalAlpha = 0.82; cx.fillStyle = bg;
-    cx.beginPath(); cx.roundRect ? cx.roundRect(p[0] - w/2 - 4, p[1] - hh/2, w + 8, hh, 4) : cx.rect(p[0] - w/2 - 4, p[1] - hh/2, w + 8, hh); cx.fill();
-    cx.globalAlpha = 1; cx.fillStyle = lb.color; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-    cx.fillText(lb.text, p[0], p[1] + 0.5);
+  const label = (x, y, text, color, small, bold) => {
+    g.font = `${bold ? 600 : 500} ${small ? 10.5 : 12}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`;
+    const w = g.measureText(text).width, hh = small ? 14 : 16;
+    g.globalAlpha = 0.82; g.fillStyle = bg;
+    g.beginPath(); g.roundRect ? g.roundRect(x - w/2 - 4, y - hh/2, w + 8, hh, 4) : g.rect(x - w/2 - 4, y - hh/2, w + 8, hh); g.fill();
+    g.globalAlpha = 1; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, x, y + 0.5);
+  };
+  for (const lb of labels3d) { const p = proj(lb.p); if (p[2] >= 1) label(p[0], p[1], lb.text, lb.color, lb.small, lb.bold); }
+  const hsP = [];
+  for (const h of handles3d) {
+    const p = proj(h.p); if (p[2] < 1) continue;
+    g.beginPath(); g.arc(p[0], p[1], 9, 0, Math.PI*2); g.fillStyle = bg; g.fill();
+    g.lineWidth = 3; g.strokeStyle = h.color; g.stroke();
+    g.beginPath(); g.arc(p[0], p[1], 3.5, 0, Math.PI*2); g.fillStyle = h.color; g.fill();
+    label(p[0], p[1] - 20, `${h.text} · drag`, h.color, true, true);
+    hsP.push({type: h.type, x: p[0], y: p[1]});
   }
+  if (!target) view3d = {list, hs: hsP, eye, f, rgt, up, focal, cw, ch, proj};
 }
 document.querySelectorAll('[data-t]').forEach(cb => {
   cb.checked = !!S[cb.dataset.t];
   cb.addEventListener('change', () => { S[cb.dataset.t] = cb.checked; save(); build3D(); render3D(); });
 });
-// orbit / zoom
-const ptrs = new Map(); let pinch0 = 0;
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0]-b[0], a[1]-b[1]); } });
+
+/* ---------------- 3D picking & drag editing ---------------- */
+function pointInPoly(x, y, P){
+  let inside = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const xi = P[i][0], yi = P[i][1], xj = P[j][0], yj = P[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function hit3D(x, y){
+  if (!view3d || S.finalLook) return null;
+  if (S.dragEdit) for (const h of view3d.hs) if (Math.hypot(h.x - x, h.y - y) < 14) return {type: h.type};
+  for (let i = view3d.list.length - 1; i >= 0; i--) {
+    const {F, P} = view3d.list[i];
+    if (!pointInPoly(x, y, P)) continue;
+    if (F.k) return {type: 'step', k: F.k};
+    if (F.wall && S.dragEdit && !S.lockRoom) return {type: 'wall', wall: F.wall};
+    return null;
+  }
+  return null;
+}
+function onPlane(x, y, z){
+  const {eye, f, rgt, up, focal, cw, ch} = view3d;
+  const a = (x - cw/2) / focal, b = -(y - ch/2) / focal;
+  const d = [f[0] + a*rgt[0] + b*up[0], f[1] + a*rgt[1] + b*up[1], f[2] + a*rgt[2] + b*up[2]];
+  if (Math.abs(d[2]) < 1e-9) return null;
+  const t = (z - eye[2]) / d[2];
+  return t > 0 ? [eye[0] + t*d[0], eye[1] + t*d[1]] : null;
+}
+function wallFromPoint(pt){
+  const {W, L} = M, op = rectParam({x0: 0, y0: 0, x1: W, y1: L}, pt);
+  if (op < W - 1e-6) return ['A', op];
+  if (op < W + L - 1e-6) return ['B', op - W];
+  if (op < 2*W + L - 1e-6) return ['C', op - W - L];
+  return ['D', mod(op - 2*W - L, 2*(W+L))];
+}
+const r16 = x => Math.round(x * 16) / 16;
+function prepDrag(h){
+  const base = {S0: Object.assign({}, S), M0: M};
+  const sp = (a, b) => { const A = view3d.proj(a), B = view3d.proj(b); return [B[0]-A[0], B[1]-A[1]]; };
+  if (h.type === 'step') {
+    const s = M.steps[h.k - 1], um = (s.uA + s.uB) / 2;
+    const p0 = rectPoint(M.walk, M.sAt(um - 0.5)), p1 = rectPoint(M.walk, M.sAt(um + 0.5));
+    const tg = V.norm([p1[0]-p0[0], p1[1]-p0[1], 0]), P = [s.label[0], s.label[1], s.top];
+    return Object.assign(base, {a: sp(P, V.add(P, [0,0,1])), b: sp(P, V.add(P, tg))});
+  }
+  if (h.type === 'wall') {
+    const {W, L, H} = M;
+    const n = {A: [0,-1,0], B: [1,0,0], C: [0,1,0], D: [-1,0,0]}[h.wall];
+    const c = {A: [W/2,0,H/2], B: [W,L/2,H/2], C: [W/2,L,H/2], D: [0,L/2,H/2]}[h.wall];
+    return Object.assign(base, {nv: sp(c, V.add(c, n))});
+  }
+  return base;
+}
+function stepAxes(d, dx, dy){
+  const {a, b} = d, la = Math.hypot(...a), lb = Math.hypot(...b);
+  return {la, lb, pa: la > 1e-6 ? (dx*a[0] + dy*a[1]) / la : 0, pb: lb > 1e-6 ? (dx*b[0] + dy*b[1]) / lb : 0};
+}
+function applyDrag(h, d, x, y, dx, dy){
+  let msg = '', warn = false;
+  if (h.type === 'entry' || h.type === 'exit') {
+    const pt = onPlane(x, y, h.type === 'entry' ? 0 : M.H);
+    if (!pt) return;
+    const [wall, pos] = wallFromPoint(pt), p = Math.round(pos * 2) / 2;
+    if (h.type === 'entry') { S.entryWall = wall; S.entryPos = p; }
+    else { S.exitMode = 'manual'; S.exitWall = wall; S.exitPos = p; }
+    if (S.exitMode === 'manual') { // keep the total run continuous as entry/exit pass each other
+      const s0 = M.sFromWall(S.entryWall, S.entryPos), se = M.sFromWall(S.exitWall, S.exitPos);
+      let dd = mod(M.dir * (se - s0), M.Pw); if (dd < 1) dd += M.Pw;
+      S.loops = Math.max(0, Math.round((M.total - dd) / M.Pw));
+    }
+    msg = h.type === 'entry' ? `Entry: wall ${wall}, ${inch(p,1)} from corner ${START_CORNER[wall]}.`
+      : `Exit pinned: wall ${wall}, ${inch(p,1)} from corner ${START_CORNER[wall]} — tread depth now follows from it.`;
+  } else if (h.type === 'step') {
+    const k = h.k, canV = !S.lockRiser, canH = !S.lockTread && d.S0.exitMode !== 'manual';
+    const {la, lb, pa, pb} = stepAxes(d, dx, dy);
+    // lock each drag to one axis (chosen from the first movement) — screen up and "along the stair" are often nearly parallel
+    if (!d.axis) {
+      const m = Math.hypot(dx, dy) || 1, ca = Math.abs(pa) / m, cb = Math.abs(pb) / m;
+      d.axis = ca >= cb - 0.15 ? 'v' : 'h'; // follow the pointer; a locked axis then reports why it didn't move
+    }
+    let al = 0, be = 0;
+    if (d.axis === 'v' && canV) al = pa / la;
+    if (d.axis === 'h' && canH) be = pb / lb;
+    const parts = [];
+    if (al) {
+      const want = clamp(d.M0.r + al / k, 4, 12);
+      if (S.lockH) { // height fixed: pick the riser count closest to the dragged riser, riser = H / count
+        const N = clamp(Math.round(d.M0.H / want), Math.ceil(d.M0.H / 12), Math.floor(d.M0.H / 4));
+        S.riser = Math.ceil(d.M0.H / N * 1000) / 1000;
+      } else { S.riser = r16(want); S.H = clamp(d.M0.N * S.riser, 24, 400); }
+    }
+    if (be) S.tread = clamp(r16(d.M0.t + be / k), 5, 16);
+    if (!canV && d.axis === 'v') { warn = true; parts.push('Riser height is locked — untick “Lock riser height” to drag steps up/down.'); }
+    if (!canH && d.axis === 'h') { warn = true; parts.push(S.lockTread ? 'Tread depth is locked — untick “Lock tread depth”.' : 'The exit is pinned (Manual) — set Exit placement to Auto to drag the tread depth.'); }
+    d.after = () => {
+      const bits = [];
+      if (al) bits.push(`riser ${inch(M.r, 3)} × ${M.N}` + (S.lockH ? ' (height locked, riser count adjusts)' : ` → floor-to-floor ${inch(M.H, 2)}`));
+      if (be) bits.push(`tread ${inch(M.t)}`);
+      return bits.length ? 'Step ' + k + ': ' + bits.join(' · ') : '';
+    };
+    msg = parts.join(' ');
+  } else if (h.type === 'wall') {
+    const nv = d.nv, ln = Math.hypot(...nv); if (ln < 1e-6) return;
+    const del = (dx*nv[0] + dy*nv[1]) / (ln*ln);
+    if (h.wall === 'A' || h.wall === 'C') S.L = clamp(Math.round((d.S0.L + del) * 2) / 2, 24, 600);
+    else S.W = clamp(Math.round((d.S0.W + del) * 2) / 2, 24, 600);
+    msg = `Room ${inch(S.W)} × ${inch(S.L)}`;
+  }
+  save(); update(null, true);
+  if (!msg && d.after) msg = d.after();
+  setStatus(msg, warn);
+}
+const status3d = document.getElementById('dragStatus');
+function defaultStatus(){
+  if (S.finalLook) return `${finalModel().name}: ${modelDesc()} Drag to orbit, scroll or pinch to zoom.`;
+  return S.dragEdit ? 'Drag the IN / OUT knobs, a step' + (S.lockRoom ? '' : ' or a wall') + ' to edit · click a step to select it · drag empty space to orbit · scroll or pinch to zoom.'
+    : 'Click a step to select it · drag to orbit · scroll or pinch to zoom. Walls nearest the camera are hidden.';
+}
+function setStatus(msg, warn){ status3d.textContent = msg || defaultStatus(); status3d.classList.toggle('warn', !!warn); }
+function hoverMsg(h){
+  if (!h) return '';
+  if (h.type === 'entry') return 'Drag along the floor to move the entry (first riser) to any wall.';
+  if (h.type === 'exit') return 'Drag along the top of the walls to pin the exit — the tread depth then follows from it.';
+  if (h.type === 'wall') return `Drag to resize the room (wall ${h.wall}).`;
+  if (!S.dragEdit) return `Step ${h.k} — click to select.`;
+  const v = S.lockRiser ? 'up/down locked (riser)' : 'up/down = riser height' + (S.lockH ? ' (riser count adjusts to the locked height)' : ' (floor-to-floor height follows)');
+  const hz = S.lockTread ? 'along the stair locked (tread)' : S.exitMode === 'manual' ? 'along the stair locked (exit pinned)' : 'along the stair = tread depth';
+  return `Step ${h.k}: ${v} · ${hz} · click to select.`;
+}
+const ptrs = new Map(); let pinch0 = 0, drag = null;
+const local = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2) { drag = null; const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a[0]-b[0], a[1]-b[1]); return; }
+  const [x, y] = local(e), h = hit3D(x, y);
+  drag = {hit: h, x0: x, y0: y, moved: false, edit: h && S.dragEdit ? prepDrag(h) : null};
+});
 cv.addEventListener('pointermove', e => {
-  if (!ptrs.has(e.pointerId)) return;
+  if (!ptrs.has(e.pointerId)) {
+    if (e.pointerType === 'mouse') {
+      const [x, y] = local(e), h = hit3D(x, y);
+      cv.style.cursor = !h ? '' : h.type === 'wall' ? (h.wall === 'A' || h.wall === 'C' ? 'ns-resize' : 'ew-resize') : h.type === 'step' && !S.dragEdit ? 'pointer' : 'move';
+      setStatus(hoverMsg(h));
+    }
+    return;
+  }
   const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]); if (pinch0) cam.dist = clamp(cam.dist * pinch0 / d, 20, 5000); pinch0 = d; }
-  else { cam.yaw -= (e.clientX - prev[0]) * 0.008; cam.pitch = clamp(cam.pitch + (e.clientY - prev[1]) * 0.008, -0.2, 1.53); }
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0]-b[0], a[1]-b[1]); if (pinch0) cam.dist = clamp(cam.dist * pinch0 / d, 20, 5000); pinch0 = d; render3D(); return; }
+  if (!drag) return;
+  const [x, y] = local(e), dx = x - drag.x0, dy = y - drag.y0;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true;
+  if (drag.edit) { applyDrag(drag.hit, drag.edit, x, y, dx, dy); return; }
+  cam.yaw -= (e.clientX - prev[0]) * 0.008; cam.pitch = clamp(cam.pitch + (e.clientY - prev[1]) * 0.008, -0.2, 1.53);
   render3D();
 });
-const endPtr = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0; };
+const endPtr = e => {
+  ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = 0;
+  if (drag && !drag.moved && drag.hit && drag.hit.type === 'step' && e.type === 'pointerup') select(drag.hit.k);
+  drag = null;
+};
 cv.addEventListener('pointerup', endPtr); cv.addEventListener('pointercancel', endPtr);
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.0012), 20, 5000); render3D(); }, {passive: false});
 cv.addEventListener('dblclick', () => setView('iso'));
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
-if ('ResizeObserver' in window) new ResizeObserver(() => render3D()).observe(cv); else window.addEventListener('resize', render3D);
+const finalBtn = document.getElementById('finalBtn'), modelSel = document.getElementById('finalModel');
+modelSel.innerHTML = Object.entries(MODELS).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join('');
+modelSel.addEventListener('change', () => { S.finalModel = modelSel.value; S.finalLook = true; save(); build3D(); render3D(); syncFinal(); });
+finalBtn.addEventListener('click', () => { S.finalLook = !S.finalLook; save(); build3D(); render3D(); syncFinal(); });
+function syncFinal(){
+  finalBtn.classList.toggle('on', !!S.finalLook);
+  modelSel.value = MODELS[S.finalModel] ? S.finalModel : 'classic'; modelSel.style.display = S.finalLook ? '' : 'none';
+  document.getElementById('toggles3d').style.display = S.finalLook ? 'none' : '';
+  setStatus();
+}
+if ('ResizeObserver' in window) new ResizeObserver(() => render3D()).observe(cv); else window.addEventListener('resize', () => render3D());
 
 /* ---------------- cards, notes, table ---------------- */
 function drawCards(){
@@ -889,15 +1343,370 @@ document.getElementById('planSvg').addEventListener('click', e => { const k = e.
 document.getElementById('elevSvg').addEventListener('click', e => { const k = e.target.closest('[data-k]'); if (k) select(+k.dataset.k); });
 document.getElementById('tbl').addEventListener('click', e => { const tr = e.target.closest('tr[data-k]'); if (tr) select(+tr.dataset.k); });
 
+/* ---------------- PDF export (jsPDF loaded on first use) ---------------- */
+const PDF_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'];
+let pdfLibP = null;
+const loadScript = src => new Promise((res, rej) => {
+  const el = document.createElement('script'); el.src = src; el.onload = res;
+  el.onerror = () => { el.remove(); rej(new Error('could not load the PDF library (are you offline?)')); };
+  document.head.appendChild(el);
+});
+function loadPdf(){
+  if (!pdfLibP) pdfLibP = loadScript(PDF_LIBS[0]).then(() => loadScript(PDF_LIBS[1])).catch(e => { pdfLibP = null; throw e; });
+  return pdfLibP;
+}
+// jsPDF's built-in fonts only cover Latin-1 / WinAnsi
+const pdfT = s => String(s ?? '').replace(/<[^>]*>/g, '').replace(/″/g, '"').replace(/′/g, "'").replace(/−/g, '-')
+  .replace(/→/g, '->').replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/↕\s*/g, '').replace(/[“”]/g, '"')
+  .replace(/[^\x09\x0a\x0d\x20-\x7e\xa0-\xff–—‘’•…]/g, '');
+function fin(x){ // inches to the nearest 1/16
+  const neg = x < 0; let v = Math.round(Math.abs(x) * 16), w = Math.floor(v / 16), f = v % 16, fr = '';
+  if (f) { let a = f, b = 16; while (a % 2 === 0) { a /= 2; b /= 2; } fr = `${a}/${b}`; }
+  return (neg ? '-' : '') + (w ? w + (fr ? ' ' + fr : '') : (fr || '0')) + '"';
+}
+function fftin(x){ const v = Math.round(Math.abs(x) * 16), ft = Math.floor(v / 192); return (x < 0 ? '-' : '') + (ft ? `${ft}' ` : '') + fin((v - ft * 192) / 16); }
+const fmm = x => `${Math.round(x * 25.4)} mm`;
+const fL = x => S.pdfUnits === 'mm' ? fmm(x) : S.pdfUnits === 'both' ? `${fin(x)} (${fmm(x)})` : fin(x);          // lengths
+const fH = x => S.pdfUnits === 'mm' ? fmm(x) : S.pdfUnits === 'both' ? `${fftin(x)} (${fmm(x)})` : `${fin(x)} (${fftin(x)})`; // heights
+const fang = a => (Math.abs(a - Math.round(a)) < 0.05 ? String(Math.round(a)) : a.toFixed(1)) + '°';
+
+async function svgImage(id, w = 2000){
+  const svg = document.querySelector(`#${id} svg`);
+  const vb = svg.viewBox.baseVal, h = Math.round(w * vb.height / vb.width);
+  let txt = svg.outerHTML.replace(/var\((--[\w-]+)\)/g, (_, n) => css(n)).replace(/currentColor/g, css('--ink'));
+  txt = txt.replace('<svg', `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="Helvetica, Arial, sans-serif"`);
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('could not rasterise ' + id)); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(txt); });
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+  return {data: c.toDataURL('image/jpeg', 0.88), w, h, type: 'JPEG'};
+}
+function shot3D(){
+  const w = 1500, h = 1000, c = document.createElement('canvas');
+  render3D({canvas: c, w, h, dpr: 1.6, bg: '#ffffff'});
+  return {data: c.toDataURL('image/jpeg', 0.88), w, h, type: 'JPEG'};
+}
+async function captureViews(kinds){
+  const root = document.documentElement, prevTheme = root.getAttribute('data-theme'), prevSel = selected, prevFinal = S.finalLook;
+  const out = {};
+  root.setAttribute('data-theme', 'light'); selected = null; exporting = true;
+  try {
+    drawPlan(); drawElev();
+    if (kinds.includes('plan')) out.plan = await svgImage('planSvg');
+    if (kinds.includes('elev')) out.elev = await svgImage('elevSvg');
+    if (kinds.includes('3d')) { S.finalLook = false; build3D(); out.v3d = shot3D(); }
+    if (kinds.includes('final')) { S.finalLook = true; build3D(); out.final = shot3D(); }
+  } finally {
+    exporting = false; S.finalLook = prevFinal; selected = prevSel;
+    if (prevTheme == null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prevTheme);
+    drawPlan(); drawElev(); build3D(); render3D();
+  }
+  return out;
+}
+
+/* ---- page helpers ---- */
+const PM = 36; // page margin (pt)
+const paperFmt = () => S.paper === 'letter' ? 'letter' : 'a4';
+function mkDoc(o){ const doc = new window.jspdf.jsPDF({orientation: o, unit: 'pt', format: paperFmt(), compress: true}); doc._used = false; return doc; }
+const pw = doc => doc.internal.pageSize.getWidth(), ph = doc => doc.internal.pageSize.getHeight();
+function summaryLine(){
+  return `Room ${fL(M.W)} x ${fL(M.L)} · floor to floor ${fH(M.H)} · ${M.N} risers x ${num(M.r, 3)}" · ${M.n} treads x ${fL(M.t)} on the walkline · width ${fL(M.w)} · ${num(M.turns * 360, 0)}° turning, climbing ${M.dir > 0 ? 'A->B->C->D' : 'A->D->C->B'}`;
+}
+function page(doc, o, title){
+  if (doc._used) doc.addPage(paperFmt(), o); doc._used = true;
+  const W = pw(doc);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(20); doc.text(pdfT(title), PM, 38);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(105);
+  doc.text(new Date().toLocaleDateString(), W - PM, 38, {align: 'right'});
+  doc.text(doc.splitTextToSize(pdfT(summaryLine()), W - 2*PM), PM, 52);
+  doc.setDrawColor(190); doc.setLineWidth(0.6); doc.line(PM, 68, W - PM, 68); doc.setTextColor(20);
+  return 82;
+}
+function subhead(doc, text, y, need = 80){
+  if (y > ph(doc) - need) { doc.addPage(paperFmt(), pw(doc) > ph(doc) ? 'l' : 'p'); y = 50; }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(20); doc.text(pdfT(text), PM, y);
+  doc.setFont('helvetica', 'normal');
+  return y + 8;
+}
+function para(doc, text, y, size = 8.5, color = 60){
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(size); doc.setTextColor(color);
+  const lines = doc.splitTextToSize(pdfT(text), pw(doc) - 2*PM);
+  doc.text(lines, PM, y); doc.setTextColor(20);
+  return y + lines.length * size * 1.25;
+}
+function bullets(doc, items, y){ items.forEach(t => { y = para(doc, '•  ' + t, y) + 2; }); return y; }
+function addImg(doc, img, y, bottomReserve = 52){
+  const W = pw(doc) - 2*PM, H = ph(doc) - y - bottomReserve, sc = Math.min(W / img.w, H / img.h);
+  const w = img.w * sc, h = img.h * sc;
+  doc.setDrawColor(215); doc.setLineWidth(0.5);
+  doc.addImage(img.data, img.type, PM + (W - w) / 2, y, w, h); doc.rect(PM + (W - w) / 2, y, w, h);
+  return y + h + 10;
+}
+function table(doc, y, head, body, opts = {}){
+  doc.autoTable(Object.assign({
+    startY: y, head: [head.map(pdfT)], body: body.map(r => r.map(c => pdfT(c))), theme: 'grid',
+    styles: {fontSize: 7.5, cellPadding: 2.6, lineColor: [205,205,205], lineWidth: 0.4, textColor: [25,25,25], valign: 'middle'},
+    headStyles: {fillColor: [45,52,64], textColor: 255, fontStyle: 'bold'},
+    alternateRowStyles: {fillColor: [247,246,242]},
+    margin: {left: PM, right: PM, top: 44, bottom: 40}
+  }, opts));
+  return doc.lastAutoTable.finalY + 16;
+}
+function stampFooters(doc, label){
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(120);
+    doc.text(pdfT(`Staircase Designer · ${label} · verify all dimensions on site before cutting`), PM, ph(doc) - 18);
+    doc.text(`Page ${i} of ${n}`, pw(doc) - PM, ph(doc) - 18, {align: 'right'});
+  }
+}
+
+/* ---- content ---- */
+const LVL = {ok: 'OK', warn: 'Check', bad: 'Problem', info: 'Note'};
+const LVLC = {ok: [29,138,75], warn: [184,110,0], bad: [196,47,47], info: [90,111,143]};
+function keyRows(){
+  const [ew, ep] = wallFromPoint(M.entryB.R), [xw, xp] = wallFromPoint(M.exitB.R);
+  return [
+    ['Room (walls A & C x walls B & D)', `${fL(M.W)} x ${fL(M.L)}`],
+    ['Floor-to-floor height', fH(M.H)],
+    ['Risers', `${M.N} x ${num(M.r, 4)}" each (≈ ${fL(M.r)}) — use the absolute heights in the tables, not summed risers`],
+    ['Treads', `${M.n} x ${fL(M.t)} on the walkline (${fL(M.walkOff)} from the inner edge)`],
+    ['Stair width (inner edge to wall)', fL(M.w)],
+    ['Tread + structure depth', fL(M.thick)],
+    ['Climbing direction', M.dir > 0 ? 'A -> B -> C -> D' : 'A -> D -> C -> B'],
+    ['Entry (first riser, wall end)', `Wall ${ew}, ${fL(ep)} from corner ${START_CORNER[ew]}`],
+    ['Exit (top riser, wall end)', `Wall ${xw}, ${fL(xp)} from corner ${START_CORNER[xw]}`],
+    ['Total turning', `${num(M.turns * 360, 0)}° · ${M.winders} winders`],
+    ['Upper landing inside room', M.landingRect ? `Rectangular platform ${fL(M.landingRect.w)} x ${fL(M.landingRect.l)}, top at ${fH(M.H)}` : M.landing > 0 ? `${fL(M.landing)} along the walkline` : 'none (open well)'],
+    ['Minimum headroom (nosing line)', isFinite(M.minHr) ? fH(M.minHr) : 'nothing overhead'],
+  ];
+}
+function checksTable(doc, y){
+  const rows = M.tnotes.map(n => [n[0], n[1]]);
+  if (M.cnotes.length) rows.push(['head', S.code === 'spiral' ? 'IRC spiral-stair reference' : 'IRC standard/winder-stair reference'], ...M.cnotes.map(n => [n[0], n[1]]));
+  return table(doc, y, ['Status', 'Check'], rows.map(r => [r[0] === 'head' ? '' : LVL[r[0]], r[1]]), {
+    columnStyles: {0: {cellWidth: 52, fontStyle: 'bold'}},
+    didParseCell: d => { if (d.section !== 'body') return; const lv = rows[d.row.index][0];
+      if (lv === 'head') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.fillColor = [232,232,228]; }
+      else if (d.column.index === 0) d.cell.styles.textColor = LVLC[lv]; }
+  });
+}
+function scheduleTable(doc, y){
+  const rows = M.steps.map(s => [s.k, fH(s.top), fL(s.uB - s.uA), fL(s.inner), fL(s.outer), s.winder ? `Winder ${num(s.turnDeg, 0)}°` : 'Straight', s.wall,
+    isFinite(s.clear) ? fL(s.clear) : '-', isFinite(s.headroom) ? fL(s.headroom) : '-']);
+  rows.push(['Top', fH(M.H), '', '', '', `Upper floor — riser ${M.N}`, '', '', '']);
+  return table(doc, y, ['Step', 'Top of tread (from floor)', 'Walkline', 'Inner', 'Outer', 'Type', 'Wall', 'Clear above tread', 'Headroom'], rows,
+    {didParseCell: d => { if (d.section === 'body' && d.column.index === 8) { const s = M.steps[d.row.index]; if (s && isFinite(s.headroom) && s.headroom < M.target) d.cell.styles.textColor = LVLC.warn; } }});
+}
+const VIEW = {
+  plan: (doc, I) => { const y = addImg(doc, I.plan, page(doc, 'l', 'Top view')); para(doc, 'Walls: A front (bottom), B right, C back, D left. Green = IN (first riser), orange = OUT (top riser), dashed blue = walkline, grid = 12". Step numbers are the order of climbing.', y); },
+  elev: (doc, I) => { const y = addImg(doc, I.elev, page(doc, 'l', 'Side elevation (unrolled along the walkline)')); para(doc, 'Faded steps are the turn passing overhead. Red dashed line = headroom target above the nosing line.', y); },
+  v3d: (doc, I) => { addImg(doc, I.v3d, page(doc, 'l', '3D view')); },
+  final: (doc, I) => { const md = MODELS[S.finalModel] || MODELS.classic; const y = addImg(doc, I.final, page(doc, 'l', `Final look — ${md.name}`)); para(doc, `${modelDesc()} Handrail ${fL(+S.railH || 34)} above the nosing line. Illustrative only — structural sizes, fixings and the wall's ability to carry the stair must be confirmed by an engineer.`, y); },
+};
+
+/* ---- fabrication sheet ---- */
+function treadShape(s){
+  const pts = [s.Qs[0]], roles = ['F'];
+  s.Rs.forEach((p, i) => { pts.push(p); roles.push(i < s.Rs.length - 1 ? 'W' : 'B'); });
+  const qb = s.Qs.slice().reverse();
+  for (let i = 0; i < qb.length - 1; i++) { pts.push(qb[i]); roles.push('I'); }
+  // drop collinear points inside a run of same-role edges
+  for (let i = pts.length - 1; i > 0 && pts.length > 3; i--) {
+    const a = pts[i-1], b = pts[i], c = pts[(i+1) % pts.length];
+    if (roles[i-1] !== roles[i]) continue;
+    const cr = (b[0]-a[0])*(c[1]-b[1]) - (b[1]-a[1])*(c[0]-b[0]);
+    if (Math.abs(cr) < 1e-6 * (dist(a, b) * dist(b, c) + 1e-9) || dist(a, b) < 1e-4) { pts.splice(i, 1); roles.splice(i, 1); }
+  }
+  const n = pts.length, ccw = signedArea(pts) > 0;
+  const lens = pts.map((p, i) => dist(p, pts[(i+1) % n]));
+  const angs = pts.map((p, i) => { // interior angle at vertex i
+    const a = pts[(i-1+n) % n], c = pts[(i+1) % n];
+    const e1 = [p[0]-a[0], p[1]-a[1]], e2 = [c[0]-p[0], c[1]-p[1]];
+    let turn = Math.atan2(e1[0]*e2[1] - e1[1]*e2[0], e1[0]*e2[0] + e1[1]*e2[1]); if (!ccw) turn = -turn;
+    return 180 - turn * 180 / Math.PI;
+  });
+  const sig = roles.map((r, i) => `${r}${Math.round(lens[i]*16)}@${Math.round(angs[i]*2)}`).join('|');
+  return {pts, roles, lens, angs, sig, ccw};
+}
+function shapeGroups(){
+  const groups = [], by = {};
+  M.steps.forEach(s => { const sh = treadShape(s); if (!by[sh.sig]) { by[sh.sig] = Object.assign(sh, {steps: []}); groups.push(by[sh.sig]); } by[sh.sig].steps.push(s.k); });
+  groups.forEach((g, i) => g.id = 'T' + (i + 1));
+  return groups;
+}
+const ROLE = {F: 'FRONT', W: 'WALL', B: 'BACK', I: 'WELL'};
+function drawTemplate(doc, g, x, y, w, h){
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(20);
+  doc.text(pdfT(`Shape ${g.id} — cut ${g.steps.length}`), x, y + 11);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(90);
+  doc.text(pdfT(`Step${g.steps.length > 1 ? 's' : ''} ${rangeStr(g.steps)} · seen from above · front (nosing) edge at the bottom`), x, y + 21);
+  // rotate so the front edge is horizontal at the bottom (rotation only — never mirrored)
+  const q = g.pts[0], r0 = g.pts[1];
+  let ang = -Math.atan2(r0[1] - q[1], r0[0] - q[0]);
+  const rot = (p, a) => [(p[0]-q[0])*Math.cos(a) - (p[1]-q[1])*Math.sin(a), (p[0]-q[0])*Math.sin(a) + (p[1]-q[1])*Math.cos(a)];
+  let P = g.pts.map(p => rot(p, ang));
+  if (P.reduce((s, p) => s + p[1], 0) / P.length < 0) { ang += Math.PI; P = g.pts.map(p => rot(p, ang)); }
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+  const top = y + 40, avW = w - 90, avH = h - 40 - 46;
+  const sc = Math.min(avW / Math.max(maxx - minx, 1), avH / Math.max(maxy - miny, 1));
+  const ox = x + (w - (maxx - minx) * sc) / 2, oy = top + (avH - (maxy - miny) * sc) / 2;
+  const X = p => ox + (p[0] - minx) * sc, Y = p => oy + (maxy - p[1]) * sc; // page y runs down, plan y runs up
+  const S2 = P.map(p => [X(p), Y(p)]);
+  doc.setFillColor(243, 231, 210); doc.setDrawColor(40); doc.setLineWidth(0.9);
+  doc.lines(S2.slice(1).map((p, i) => [p[0] - S2[i][0], p[1] - S2[i][1]]), S2[0][0], S2[0][1], [1, 1], 'FD', true);
+  const n = S2.length, ccwPage = signedArea(S2) > 0; // page coords are y-down, so orientation flips
+  for (let i = 0; i < n; i++) { // edge labels outside the shape
+    const a = S2[i], b = S2[(i+1) % n], dx = b[0]-a[0], dy = b[1]-a[1], l = Math.hypot(dx, dy) || 1;
+    let nx = dy / l, ny = -dx / l; if (!ccwPage) { nx = -nx; ny = -ny; }
+    const mx = (a[0]+b[0])/2 + nx * 12, my = (a[1]+b[1])/2 + ny * 12;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(g.roles[i] === 'F' ? 30 : 20, g.roles[i] === 'F' ? 90 : 20, g.roles[i] === 'F' ? 200 : 20);
+    doc.text(pdfT(`${ROLE[g.roles[i]]} ${fL(g.lens[i])}`), mx, my + 2.5, {align: Math.abs(nx) > 0.7 ? (nx > 0 ? 'left' : 'right') : 'center'});
+  }
+  doc.setTextColor(150, 60, 0); doc.setFont('helvetica', 'normal'); doc.setFontSize(7);
+  for (let i = 0; i < n; i++) { // corner angles inside the shape
+    const p = S2[i], a = S2[(i-1+n) % n], c = S2[(i+1) % n];
+    const u1 = [a[0]-p[0], a[1]-p[1]], u2 = [c[0]-p[0], c[1]-p[1]], l1 = Math.hypot(...u1) || 1, l2 = Math.hypot(...u2) || 1;
+    let bx = u1[0]/l1 + u2[0]/l2, by = u1[1]/l1 + u2[1]/l2; const bl = Math.hypot(bx, by) || 1; bx /= bl; by /= bl;
+    doc.text(fang(g.angs[i]), p[0] + bx * 13, p[1] + by * 13 + 2.5, {align: 'center'});
+  }
+  // climbing arrow at the centroid
+  const cxp = S2.reduce((s, p) => s + p[0], 0) / n, cyp = S2.reduce((s, p) => s + p[1], 0) / n;
+  doc.setDrawColor(30, 90, 200); doc.setFillColor(30, 90, 200); doc.setLineWidth(1.2);
+  doc.line(cxp, cyp + 10, cxp, cyp - 8); doc.triangle(cxp - 3.5, cyp - 6, cxp + 3.5, cyp - 6, cxp, cyp - 13, 'F');
+  doc.setFontSize(7); doc.setTextColor(30, 90, 200); doc.text('UP', cxp + 5, cyp + 2);
+  // scale bar
+  let bar = 12; while (bar * sc > w - 40 && bar > 1) bar /= 2;
+  const bx0 = x + 6, by0 = y + h - 12;
+  doc.setDrawColor(60); doc.setLineWidth(0.8); doc.line(bx0, by0, bx0 + bar * sc, by0);
+  doc.line(bx0, by0 - 3, bx0, by0 + 3); doc.line(bx0 + bar * sc, by0 - 3, bx0 + bar * sc, by0 + 3);
+  doc.setFontSize(6.5); doc.setTextColor(90);
+  doc.text(pdfT(`${fL(bar)} at drawing scale — not for tracing`), bx0 + bar * sc + 6, by0 + 2.3);
+  doc.setDrawColor(215); doc.setLineWidth(0.5); doc.rect(x - 4, y - 2, w + 8, h + 4);
+}
+function buildFab(I){
+  const doc = mkDoc('p');
+  let y = page(doc, 'p', 'Fabrication sheet — 1. Key dimensions');
+  y = table(doc, y, ['Item', 'Value'], keyRows(), {columnStyles: {0: {cellWidth: 170, fontStyle: 'bold'}}});
+  y = bullets(doc, [
+    S.pdfUnits === 'mm' ? 'Lengths are in millimetres (converted from the inch design and rounded to 1 mm).' : 'Lengths are in inches, rounded to the nearest 1/16". Heights are absolute from the finished lower floor — measure every height from the floor, never by adding risers.',
+    'Positions along a wall are measured from the named corner, going A -> B -> C -> D. X is measured from wall D, Y from wall A (inside faces).',
+    'Tread shapes are plan footprints from the inner (well) edge to the wall face. No nosing overhang, wall gap, kerf or weld allowance is included — add your own.',
+    `"Tread + structure depth" (${fL(M.thick)}) is the total depth used for headroom, not a plate size. Section sizes, plate thickness, fixings and welds are not specified here — take them from your engineer / fabricator.`,
+    'Verify the room size and floor-to-floor height on site before cutting.',
+  ], y + 2);
+  if (I.plan) addImg(doc, I.plan, y + 4, 40);
+
+  y = page(doc, 'p', 'Fabrication sheet — 2. Setting-out (mark the riser lines)');
+  y = para(doc, 'Each riser line runs from the inner (well) end to the wall. Mark the wall end on the wall and the inner end on the floor (X from wall D, Y from wall A). Bottom = top of the tread below; top = top of this step\'s tread.', y) + 4;
+  const rows = [];
+  for (let k = 1; k <= M.N; k++) {
+    const b = M.bd(M.sAt((k - 1) * M.t)), [wl, pos] = wallFromPoint(b.R);
+    rows.push([k, k === 1 ? 'Floor -> step 1' : k === M.N ? `Step ${M.n} -> upper floor` : `Step ${k-1} -> step ${k}`, wl, `${fL(pos)} from ${START_CORNER[wl]}`,
+      fL(b.Q[0]), fL(b.Q[1]), fL(dist(b.Q, b.R)), fH((k - 1) * M.r), fH(k * M.r)]);
+  }
+  y = table(doc, y, ['Riser', 'Between', 'Wall', 'Wall end, along wall', 'Inner end X', 'Inner end Y', 'Line length', 'Bottom (from floor)', 'Top (from floor)'], rows, {styles: {fontSize: 7, cellPadding: 2.4}});
+
+  // inner corners: every step that reaches an inner corner hangs off a post there
+  const cn = [['D/A', M.inner.x0, M.inner.y0], ['A/B', M.inner.x1, M.inner.y0], ['B/C', M.inner.x1, M.inner.y1], ['C/D', M.inner.x0, M.inner.y1]];
+  const prow = [];
+  cn.forEach(([nm, x, yy]) => M.steps.forEach(s => { if (s.Qs.some(q => dist(q, [x, yy]) < 0.05)) prow.push([`Inner corner near ${nm}`, fL(x), fL(yy), s.k, fH(s.top), fH(s.top - M.thick)]); }));
+  if (prow.length) {
+    y = subhead(doc, '3. Inner corner posts — tread heights to mark on each post', y, 120);
+    y = para(doc, 'Winders fan out from the inner corners, so a post (or newel) at each corner carries these treads. Heights are tread tops and undersides (top minus the tread + structure depth).', y + 4) + 4;
+    y = table(doc, y, ['Post', 'X (from wall D)', 'Y (from wall A)', 'Step', 'Tread top', 'Underside'], prow);
+  }
+
+  const groups = shapeGroups();
+  y = page(doc, 'p', 'Fabrication sheet — 4. Tread cut list');
+  y = para(doc, `${M.n} treads in ${groups.length} distinct shape${groups.length > 1 ? 's' : ''}. Shapes are grouped only when identical as seen from above (mirror images are kept apart). Corner angles are listed starting at the inner end of the front edge and going round the shape. Drawings follow.`, y) + 4;
+  y = table(doc, y, ['Shape', 'Qty', 'Steps', 'Front (nosing)', 'Wall side', 'Back', 'Well side', 'Corner angles'], groups.map(g => {
+    const pick = r => g.roles.map((x, i) => x === r ? g.lens[i] : null).filter(v => v != null);
+    const W = pick('W'), I = pick('I');
+    return [g.id, g.steps.length, rangeStr(g.steps), fL(pick('F')[0]), W.map(fL).join(' + ') || '-', fL(pick('B')[0]), I.length ? I.map(fL).join(' + ') : 'point (0)', g.angs.map(fang).join(', ')];
+  }), {columnStyles: {0: {fontStyle: 'bold'}}});
+  y = subhead(doc, 'Riser plates (if fitted)', y, 90);
+  y = para(doc, `Each riser plate runs along its riser line (lengths in the setting-out table). The opening between the top of one tread and the underside of the next is riser ${num(M.r, 3)}" - tread + structure depth ${fL(M.thick)} = ${M.r - M.thick > 0 ? fL(M.r - M.thick) : 'none (the treads overlap)'}; deduct your own fit-up allowance.`, y + 4);
+  const R = railModel();
+  y = subhead(doc, 'Handrail (as drawn in the final look)', y + 10, 90);
+  para(doc, `Top of rail ${fL(R.railH)} above the nosing line on the open (well) side. ${R.posts.length} posts (start, top and each inner corner the rail wraps), ${(MODELS[S.finalModel] || MODELS.classic).bal === 'glass' ? 'glass infill panels under the rail' : R.balusters.length + ' balusters (2 per straight tread)'}, approx. ${fL(R.len)} of rail. Check the guard height and baluster spacing your local code requires.`, y + 4);
+
+  // templates, 2 x 3 per page
+  const cols = 2, rowsN = 3;
+  for (let i = 0; i < groups.length; i++) {
+    if (i % (cols * rowsN) === 0) y = page(doc, 'p', `Fabrication sheet — 5. Tread templates (${Math.floor(i / (cols*rowsN)) + 1}/${Math.ceil(groups.length / (cols*rowsN))})`);
+    const j = i % (cols * rowsN), cw = (pw(doc) - 2*PM - 16) / cols, chh = (ph(doc) - y - 40 - 2*12) / rowsN;
+    drawTemplate(doc, groups[i], PM + (j % cols) * (cw + 16), y + Math.floor(j / cols) * (chh + 12), cw, chh);
+  }
+  if (I.elev) VIEW.elev(doc, I);
+  return doc;
+}
+const BUILD = {
+  plan: I => { const d = mkDoc('l'); VIEW.plan(d, I); return d; },
+  elev: I => { const d = mkDoc('l'); VIEW.elev(d, I); return d; },
+  '3d': I => { const d = mkDoc('l'); VIEW.v3d(d, I); return d; },
+  final: I => { const d = mkDoc('l'); VIEW.final(d, I); return d; },
+  schedule: () => { const d = mkDoc('p'); let y = page(d, 'p', 'Step schedule'); y = scheduleTable(d, y); y = subhead(d, 'Checks', y, 120); checksTable(d, y + 4); return d; },
+  report: I => {
+    const d = mkDoc('p'); let y = page(d, 'p', 'Staircase report');
+    y = table(d, y, ['Item', 'Value'], keyRows(), {columnStyles: {0: {cellWidth: 170, fontStyle: 'bold'}}});
+    y = subhead(d, 'Checks', y, 120); checksTable(d, y + 4);
+    VIEW.plan(d, I); VIEW.v3d(d, I); VIEW.final(d, I); VIEW.elev(d, I);
+    y = page(d, 'p', 'Step schedule'); scheduleTable(d, y);
+    return d;
+  },
+  fab: buildFab,
+};
+const NEEDS = {plan: ['plan'], elev: ['elev'], '3d': ['3d'], final: ['final'], schedule: [], report: ['plan', 'elev', '3d', 'final'], fab: ['plan', 'elev']};
+const LABELS = {plan: 'Top view', elev: 'Side elevation', '3d': '3D view', final: 'Final look', schedule: 'Step schedule', report: 'Report', fab: 'Fabrication sheet'};
+document.getElementById('paper').addEventListener('change', e => { S.paper = e.target.value; save(); });
+document.getElementById('pdfUnits').addEventListener('change', e => { S.pdfUnits = e.target.value; save(); });
+document.getElementById('toDl').addEventListener('click', () => document.getElementById('dl').scrollIntoView({behavior: 'smooth'}));
+document.getElementById('dl').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pdf]'); if (!b) return;
+  const kind = b.dataset.pdf, st = document.getElementById('dlStatus'), btns = document.querySelectorAll('[data-pdf]');
+  const name = `staircase-${kind === '3d' ? '3d-view' : kind}.pdf`;
+  // Ask for the save location first, while the click still counts as a user gesture. Chromium browsers can
+  // drop the download name on blob links (files arrive named as a UUID); a save dialog always keeps it.
+  let handle = null;
+  if (window.showSaveFilePicker) {
+    try { handle = await window.showSaveFilePicker({suggestedName: name, types: [{description: 'PDF document', accept: {'application/pdf': ['.pdf']}}]}); }
+    catch (err) { if (err.name === 'AbortError') return; handle = null; } // cancelled → stop; unsupported here (e.g. iframe) → fall back
+  }
+  btns.forEach(x => x.disabled = true); st.classList.remove('bad'); st.textContent = `Preparing ${LABELS[kind]} PDF…`;
+  try {
+    await loadPdf();
+    const I = await captureViews(NEEDS[kind]);
+    const doc = BUILD[kind](I);
+    stampFooters(doc, LABELS[kind]);
+    const blob = new Blob([doc.output('arraybuffer')], {type: 'application/pdf'});
+    if (handle) {
+      const w = await handle.createWritable(); await w.write(blob); await w.close();
+      st.textContent = `Saved ${handle.name}.`;
+    } else {
+      const url = URL.createObjectURL(blob);
+      const link = Object.assign(document.createElement('a'), {href: url, download: name, style: 'display:none'});
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      st.textContent = `Downloaded ${name}.`;
+    }
+  } catch (err) {
+    console.error(err); st.classList.add('bad'); st.textContent = `PDF failed: ${err.message}`;
+  } finally { btns.forEach(x => x.disabled = false); }
+});
+
 /* ---------------- main ---------------- */
 let first = true;
-function update(changed){
+function update(changed, keepView){
   M = compute(S);
   if (selected && selected > M.n) selected = null;
   syncControls(changed);
   document.querySelectorAll('[data-t]').forEach(cb => cb.checked = !!S[cb.dataset.t]);
-  drawCards(); drawNotes(); drawPlan(); drawElev(); drawTable(); build3D();
-  if (first || ['W','L','H'].includes(changed)) { setView('iso'); first = false; } else render3D();
+  document.getElementById('paper').value = S.paper; document.getElementById('pdfUnits').value = S.pdfUnits;
+  drawCards(); drawNotes(); drawPlan(); drawElev(); drawTable(); build3D(); syncFinal();
+  if (!keepView && (first || ['W','L','H'].includes(changed))) { setView('iso'); first = false; } else render3D();
 }
 document.getElementById('reset').addEventListener('click', () => { S = Object.assign({}, DEFAULTS); selected = null; save(); first = true; update(); });
 if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => update());
